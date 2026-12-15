@@ -1,0 +1,467 @@
+"""Figuras do modelo, das fases e dos resultados de cada caso calculado no PLAXIS ou no Slide, para a memória.
+
+Duas fontes, as duas gravadas em <caso>/figuras/ e listadas em <caso>/figuras.json:
+1. prints dos próprios programas (quando deu para capturar):
+   - PLAXIS: o Output exporta a imagem de cada fase (deslocamento total) e da fase Safety (mecanismo de ruptura)
+     durante a extração (extrair.py) [não testado no PLAXIS real];
+   - Slide: o programa abre o SlideInterpret com o .slim calculado, espera o desenho e copia a janela
+     (capturar_slide) [não testado no Slide real].
+2. desenhos do programa (sempre): geometria do modelo, fases de escavação, deslocamento, momento e forças nos
+   tirantes por fase (PLAXIS) ou superfícies críticas e FS por método (Slide), lidos dos arquivos do caso.
+Tudo em preto e branco.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from pathlib import Path
+
+from . import estilo_fig as EF
+
+
+def br(x, n=1):
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+def _ler(arq):
+    try:
+        return json.loads(Path(arq).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _salvar(fig, arq):
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(arq, dpi=170, bbox_inches="tight")
+    EF.plt().close(fig)
+    return str(arq)
+
+
+# ------------------------------------------------------------------ elementos comuns
+def _camadas(ax, camadas, xmin, xmax, ymin, escav=None):
+    """Camadas com hachuras; escav = (cota) remove o solo do lado escavado (x < 0) acima da cota."""
+    plt = EF.plt()
+    for i, c in enumerate(camadas):
+        yt, yb = c["y_topo"], max(c["y_base"], ymin)
+        if yt <= yb:
+            continue
+        h = EF.HACHURAS[i % len(EF.HACHURAS)]
+        ax.add_patch(plt.Rectangle((0, yb), xmax, yt - yb, facecolor="white", edgecolor="#9a9a9a", hatch=h, lw=0.4))
+        ye = min(yt, escav) if escav is not None else yt
+        if ye > yb:
+            ax.add_patch(plt.Rectangle((xmin, yb), -xmin, ye - yb, facecolor="white", edgecolor="#9a9a9a", hatch=h, lw=0.4))
+        ax.text(xmax - 0.3, (yt + yb) / 2, c.get("nome", c.get("chave", "")), ha="right", va="center", fontsize=7.5,
+                bbox=dict(fc="white", ec="black", lw=0.4, pad=1.5))
+    ax.plot([xmin, xmax, xmax, xmin, xmin], [ymin, ymin, 0, 0, ymin], color="black", lw=0.8)
+
+
+def _tirantes(ax, tirantes, ativos=None, rotulo=True):
+    for t in tirantes:
+        if ativos is not None and t["nome"] not in ativos:
+            continue
+        a = math.radians(t["alfa"])
+        x0, y0 = t["cabeca"]
+        x1, y1 = x0 + t["L_livre"] * math.cos(a), y0 - t["L_livre"] * math.sin(a)
+        L = t["L_livre"] + t["L_bulbo"]
+        x2, y2 = x0 + L * math.cos(a), y0 - L * math.sin(a)
+        ax.plot([x0, x1], [y0, y1], color="black", lw=1.0)
+        ax.plot([x1, x2], [y1, y2], color="black", lw=4.0, solid_capstyle="butt")
+        if rotulo:
+            ax.text(x2 + 0.3, y2, t["nome"], fontsize=7.5, va="center")
+
+
+def _parede(ax, topo, ponta, largura=0.0, x=0.0):
+    plt = EF.plt()
+    if largura > 0.05:
+        ax.add_patch(plt.Rectangle((x, ponta), largura, topo - ponta, facecolor="#bfbfbf", edgecolor="black", lw=0.8, zorder=5))
+    else:
+        ax.plot([x, x], [topo, ponta], color="black", lw=2.6, zorder=5)
+
+
+def _na(ax, pts):
+    if pts:
+        xs, ys = zip(*pts)
+        ax.plot(xs, ys, color="black", lw=0.9, ls=(0, (6, 3)))
+        x, y = pts[-1]
+        ax.plot([x - 1.0], [y + 0.25], marker="v", color="black", ms=5)
+        ax.text(x - 1.4, y + 0.3, "NA", fontsize=7.5, ha="right")
+
+
+def _sobrecarga(ax, sob):
+    if sob and sob.get("q"):
+        for x in [sob["x1"] + k * (sob["x2"] - sob["x1"]) / 8 for k in range(9)]:
+            ax.annotate("", (x, 0), (x, 0.9), arrowprops=dict(arrowstyle="->", lw=0.6, color="black"))
+        ax.text((sob["x1"] + sob["x2"]) / 2, 1.0, f"q = {br(sob['q'], 0)} kPa", ha="center", fontsize=7.5)
+
+
+# ------------------------------------------------------------------ PLAXIS
+def plaxis(caso_dir: Path):
+    caso_dir = Path(caso_dir)
+    info = _ler(caso_dir / "modelo_info.json") or {}
+    res = _ler(caso_dir / "resultados.json") or {}
+    caso = info.get("caso") or res.get("caso")
+    if not caso:
+        return []
+    pf = caso_dir / "figuras"
+    figs = []
+    # prints exportados pelo Output
+    for pr in res.get("prints") or []:
+        if Path(pr["arquivo"]).exists():
+            figs.append((pr["arquivo"], pr["legenda"], "PLAXIS 2D (Output), exportado pelo programa"))
+    plt = EF.plt()
+    xmin, ymin, xmax, _ = caso["contorno"]
+    par = caso["parede"]
+    # 1. modelo
+    fig, ax = plt.subplots(figsize=(9, 5.2))
+    _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"])
+    _parede(ax, par["topo"], par["ponta"])
+    _tirantes(ax, caso["tirantes"])
+    _na(ax, caso.get("nivel_agua"))
+    _sobrecarga(ax, caso.get("sobrecarga"))
+    if caso.get("mola_topo"):
+        ax.text(-0.4, 0.2, f"mola da viga k = {br(caso['mola_topo'], 0)} kN/m/m", ha="right", fontsize=7.5)
+    for et in caso["escavacao"]:
+        ax.plot([xmin, 0], [et["cota"], et["cota"]], color="#606060", lw=0.5, ls=":")
+    ax.set_aspect("equal")
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("y (m)")
+    ax.set_title(f"Modelo de cálculo, {caso['modelo_solo']}: geometria, camadas, estaca (placa) e tirantes", fontsize=9)
+    figs.append((_salvar(fig, pf / "plaxis_modelo.png"),
+                 f"Modelo do PLAXIS 2D do caso {caso['id']}: contorno, camadas, estaca, tirantes (trecho livre e bulbo), "
+                 "nível d'água e cotas das etapas de escavação", "elaborada pelo programa com os dados do modelo enviado ao PLAXIS"))
+    # 2. fases
+    etapas = []
+    ativos = []
+    for et in caso["escavacao"]:
+        etapas.append((f"Escavação até {br(abs(et['cota']))} m", et["cota"], list(ativos)))
+        if et["tirantes"]:
+            ativos += et["tirantes"]
+            etapas.append((f"Instala e protende {', '.join(et['tirantes'])}", et["cota"], list(ativos)))
+    etapas = [("Fase 1: estaca e sobrecarga", 0.0, [])] + etapas
+    n = len(etapas)
+    nc = 3
+    nl = math.ceil(n / nc)
+    fig, axs = plt.subplots(nl, nc, figsize=(10, 2.6 * nl), squeeze=False)
+    xa, xb = max(xmin, -1.6 * caso["H"]), min(xmax, max(1.2 * caso["H"], 12))
+    yb = max(ymin, par["ponta"] - 3)
+    for k, (tit, cota, atv) in enumerate(etapas):
+        ax = axs[k // nc][k % nc]
+        _camadas(ax, caso["camadas"], xa, xb, yb, escav=cota)
+        _parede(ax, par["topo"], par["ponta"])
+        _tirantes(ax, caso["tirantes"], ativos=atv, rotulo=False)
+        ax.set_xlim(xa, xb)
+        ax.set_ylim(yb, 1.0)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(f"({k + 1}) {tit}", fontsize=8)
+    for k in range(n, nl * nc):
+        axs[k // nc][k % nc].axis("off")
+    fig.tight_layout()
+    figs.append((_salvar(fig, pf / "plaxis_fases.png"),
+                 "Fases de cálculo (construção em etapas): escavação, instalação e protensão de cada linha, seguidas "
+                 "da fase de segurança (redução de c-φ) após a última escavação", "elaborada pelo programa"))
+    # 3. resultados por fase
+    fases = [f for f in res.get("fases", []) if f.get("parede")]
+    if fases:
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 6), sharey=True)
+        sel = fases if len(fases) <= 6 else [fases[i] for i in sorted({0, len(fases) // 3, 2 * len(fases) // 3,
+                                                                       len(fases) - 2, len(fases) - 1})]
+        for k, f in enumerate(sel):
+            pw = f["parede"]
+            ls = EF.LINHAS[k % len(EF.LINHAS)]
+            a1.plot([-u * 1000 for u in pw["ux"]], pw["y"], color="black", ls=ls, lw=1.1, label=f["nome"])
+            if pw.get("M"):
+                a2.plot(pw["M"], pw["y"], color="black", ls=ls, lw=1.1, label=f["nome"])
+        for a in (a1, a2):
+            a.axhline(-caso["H"], color="black", lw=0.5, ls="--")
+            a.axvline(0, color="black", lw=0.5)
+            a.grid(True)
+        a1.set_ylabel("y (m)")
+        a1.set_xlabel("deslocamento horizontal da estaca (mm), + para a escavação")
+        a2.set_xlabel("momento fletor (kN·m/m)")
+        a1.legend(fontsize=7)
+        fig.tight_layout()
+        figs.append((_salvar(fig, pf / "plaxis_deslocamento_momento_fases.png"),
+                     "Deslocamento horizontal e momento fletor na estaca ao longo das fases (resultados do PLAXIS 2D)",
+                     "PLAXIS 2D, resultados lidos do Output pelo programa"))
+        nomes = [t["nome"] for t in caso["tirantes"]]
+        if nomes and any(f.get("tirantes") for f in fases):
+            fig, ax = plt.subplots(figsize=(9, 4))
+            x = list(range(len(fases)))
+            for k, nm in enumerate(nomes):
+                ys = [abs(f["tirantes"].get(nm)) if f.get("tirantes", {}).get(nm) is not None else None for f in fases]
+                xs_ = [i for i, y in zip(x, ys) if y is not None]
+                ax.plot(xs_, [y for y in ys if y is not None], color="black", ls=EF.LINHAS[k % 6],
+                        marker=EF.MARCAS[k % 6], ms=4, lw=1, label=nm)
+            ax.set_xticks(x)
+            ax.set_xticklabels([f["nome"] for f in fases], rotation=35, ha="right", fontsize=7)
+            ax.set_ylabel("força no tirante (kN)")
+            ax.grid(True)
+            ax.legend(fontsize=7)
+            fig.tight_layout()
+            figs.append((_salvar(fig, pf / "plaxis_forcas_tirantes.png"),
+                         "Força em cada tirante ao longo das fases (PLAXIS 2D)", "PLAXIS 2D, resultados lidos do Output"))
+        fin = fases[-1]
+        if fin.get("superficie"):
+            s = fin["superficie"]
+            fig, ax = plt.subplots(figsize=(9, 3))
+            ax.plot(s["x"], [u * 1000 for u in s["uy"]], color="black", lw=1.1)
+            ax.axhline(0, color="black", lw=0.5)
+            ax.set_xlabel("distância da face (m)")
+            ax.set_ylabel("recalque (mm)")
+            ax.grid(True)
+            fig.tight_layout()
+            figs.append((_salvar(fig, pf / "plaxis_recalque.png"),
+                         f"Deslocamento vertical da superfície atrás da cortina na última fase ({fin['nome']})",
+                         "PLAXIS 2D, resultados lidos do Output"))
+    (caso_dir / "figuras.json").write_text(json.dumps(figs, ensure_ascii=False, indent=1), encoding="utf-8")
+    return figs
+
+
+# ------------------------------------------------------------------ Slide
+NOMES_BUSCA = {"circular": "busca circular", "nao_circular": "busca não circular"}
+
+
+def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
+    caso_dir = Path(caso_dir)
+    res = _ler(caso_dir / "resultados.json") or {}
+    caso = res.get("caso")
+    if not caso:
+        return []
+    pf = caso_dir / "figuras"
+    figs = []
+    for pr in res.get("prints") or []:
+        if Path(pr["arquivo"]).exists():
+            figs.append((pr["arquivo"], pr["legenda"], "Slide 6.0, captura de tela feita pelo programa"))
+    plt = EF.plt()
+    xmin, ymin, xmax, _ = caso["contorno"]
+    est = caso["estaca"]
+
+    def base(ax):
+        _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"])
+        _parede(ax, est["topo"], est["ponta"], largura=est["largura"] if est["modelo"] != "microestaca" else 0.0)
+        _tirantes(ax, caso["tirantes"])
+        _na(ax, caso.get("nivel_agua"))
+        _sobrecarga(ax, caso.get("sobrecarga"))
+        ax.set_aspect("equal")
+        ax.set_xlabel("x (m)")
+        ax.set_ylabel("y (m)")
+
+    fig, ax = plt.subplots(figsize=(9, 5.2))
+    base(ax)
+    f = caso.get("foco")
+    if f:
+        ax.plot([f["p1"][0], f["p2"][0]], [f["p1"][1], f["p2"][1]], color="black", lw=0.8, ls="-.")
+        ax.text(f["p2"][0], f["p2"][1] - 0.4, "linha de foco", fontsize=7, ha="right", va="top")
+    ax.set_title("Modelo do Slide: geometria, camadas, estaca, tirantes e NA", fontsize=9)
+    figs.append((_salvar(fig, pf / "slide_modelo.png"),
+                 f"Modelo do Slide do caso {caso['id']} (análise da geometria final, equilíbrio limite)",
+                 "elaborada pelo programa com os dados do .slim enviado ao Slide"))
+    for busca, b in (res.get("buscas") or {}).items():
+        ms = b.get("metodos") or {}
+        if not ms:
+            continue
+        fig, ax = plt.subplots(figsize=(9, 5.2))
+        base(ax)
+        k = 0
+        for chave in metodos:
+            m = ms.get(chave)
+            if m and m.get("superficie"):
+                xs, ys = zip(*m["superficie"])
+                ax.plot(xs, ys, color="black", lw=1.6, ls=EF.LINHAS[k],
+                        label=f"{m['nome']}: FS = {br(m['FS'], 3)} ({m['classe']})")
+                k += 1
+        if k:
+            ax.legend(loc="lower right", fontsize=7.5)
+        ax.set_title(f"Superfície crítica, {NOMES_BUSCA.get(busca, busca)}", fontsize=9)
+        figs.append((_salvar(fig, pf / f"slide_superficie_{busca}.png"),
+                     f"Superfície crítica da {NOMES_BUSCA.get(busca, busca)} (Spencer e GLE/Morgenstern-Price) "
+                     "sobre o modelo", "Slide, resultado lido do .s01 e desenhado pelo programa"))
+    # FS por método
+    linhas = [(f"{m['nome']} ({'circ.' if busca == 'circular' else 'não circ.'})", m["FS"], m["classe"])
+              for busca, b in (res.get("buscas") or {}).items() for m in (b.get("metodos") or {}).values()]
+    if linhas:
+        linhas.sort(key=lambda t: t[1])
+        fig, ax = plt.subplots(figsize=(8, 0.28 * len(linhas) + 1))
+        ax.barh(range(len(linhas)), [t[1] for t in linhas], color=["#808080" if t[2] == "global" else "white"
+                                                                  for t in linhas], edgecolor="black", lw=0.6)
+        ax.set_yticks(range(len(linhas)))
+        ax.set_yticklabels([t[0] for t in linhas], fontsize=7.5)
+        for i, t in enumerate(linhas):
+            ax.text(t[1] + 0.01, i, br(t[1], 3), va="center", fontsize=7)
+        ax.set_xlabel("fator de segurança (cinza: superfície global; branco: local)")
+        ax.grid(True, axis="x")
+        fig.tight_layout()
+        figs.append((_salvar(fig, pf / "slide_fs_metodos.png"), "Fator de segurança por método e por busca",
+                     "Slide, resultados lidos do .s01"))
+    (caso_dir / "figuras.json").write_text(json.dumps(figs, ensure_ascii=False, indent=1), encoding="utf-8")
+    return figs
+
+
+# ------------------------------------------------------------------ captura de tela do Slide
+INSTALACOES_SLIDE = [Path("C:/Program Files (x86)/Rocscience/Slide 6.0"), Path("C:/Program Files/Rocscience/Slide 6.0")]
+
+
+def interpret_slide(slide_exe):
+    """SlideInterpret.exe da mesma pasta do Slide.exe escolhido pelo usuário (sempre esse executável)."""
+    return Path(slide_exe).parent / "SlideInterpret.exe"
+
+
+def _env_slide():
+    """PATH com a instalação do Slide 6.0 no fim: a cópia na área de trabalho acha lá as DLLs que faltam
+    (ex.: htmlayout.dll), sem copiar nada para a pasta do usuário."""
+    import os
+    env = dict(os.environ)
+    extra = [str(d) for d in INSTALACOES_SLIDE if d.exists()]
+    env["PATH"] = env.get("PATH", "") + (";" + ";".join(extra) if extra else "")
+    return env
+
+
+def capturar_slide(slim: Path, destino: Path, exe_interpret: Path, espera=15.0, log=print, metodo=None):
+    """Abre o .slim no executável dado (SlideInterpret para o resultado, Slide para o modelo), maximiza, copia a
+    janela para PNG (tons de cinza) e fecha.
+
+    Precisa da área de trabalho livre por uns segundos (a janela vai para a frente)."""
+    import ctypes
+    import subprocess
+    from ctypes import wintypes
+    try:
+        from PIL import ImageGrab
+    except ImportError:
+        log("  captura do Slide: falta o Pillow")
+        return None
+    if not Path(exe_interpret).exists():
+        log(f"  captura do Slide: não achei {exe_interpret}")
+        return None
+    proc = subprocess.Popen([str(exe_interpret), str(slim)], env=_env_slide())
+    user32 = ctypes.windll.user32
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def janelas():
+        achadas = []
+
+        def cb(hwnd, _):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == proc.pid and user32.IsWindowVisible(hwnd):
+                r = wintypes.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(r))
+                achadas.append((max(r.right - r.left, 0) * max(r.bottom - r.top, 0), hwnd))
+            return True
+        user32.EnumWindows(WNDENUMPROC(cb), 0)
+        return sorted(achadas, reverse=True)
+    try:
+        t0 = time.time()
+        js = []
+        while time.time() - t0 < espera:
+            js = janelas()
+            if js and js[0][0] > 200 * 200:
+                break
+            time.sleep(0.5)
+        if not js:
+            log("  captura do Slide: a janela não apareceu")
+            return None
+        hwnd = js[0][1]
+        user32.ShowWindow(hwnd, 3)          # maximiza
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(max(espera - (time.time() - t0), 5.0))   # tempo para abrir o arquivo e desenhar o resultado
+        hwnd = (janelas() or [(0, hwnd)])[0][1]
+        if metodo and _escolher_metodo(hwnd, metodo):
+            time.sleep(3.0)
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        img = _printwindow(hwnd)            # conteúdo da janela, mesmo atrás de outras
+        if img is None:
+            if not (r.right - r.left > 200 and r.bottom - r.top > 200 and r.left > -10000):
+                log("  captura do Slide: janela sem tamanho válido")
+                return None
+            caixa = (max(r.left, 0) + 8, max(r.top, 0) + 8, r.right - 8, r.bottom - 8)
+            img = ImageGrab.grab(bbox=caixa, all_screens=True)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        img.convert("L").save(destino)      # preto e branco
+        return str(destino)
+    except Exception as e:  # noqa: BLE001
+        log(f"  captura do Slide falhou: {type(e).__name__}: {e}")
+        return None
+    finally:
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _printwindow(hwnd):
+    """Copia a janela pelo PrintWindow (PW_RENDERFULLCONTENT), sem depender de ela estar na frente."""
+    import ctypes
+    from ctypes import wintypes
+    try:
+        from PIL import Image
+        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        w, h = r.right - r.left, r.bottom - r.top
+        if w < 200 or h < 200:
+            return None
+        hdc_w = user32.GetWindowDC(hwnd)
+        hdc = gdi32.CreateCompatibleDC(hdc_w)
+        bmp = gdi32.CreateCompatibleBitmap(hdc_w, w, h)
+        gdi32.SelectObject(hdc, bmp)
+        ok = user32.PrintWindow(hwnd, hdc, 2)
+
+        class BIH(ctypes.Structure):
+            _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                        ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                        ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                        ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                        ("biClrImportant", wintypes.DWORD)]
+        bi = BIH(ctypes.sizeof(BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(hdc, bmp, 0, h, buf, ctypes.byref(bi), 0)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(hdc)
+        user32.ReleaseDC(hwnd, hdc_w)
+        if not ok:
+            return None
+        img = Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1)
+        m = 8 if user32.IsZoomed(hwnd) else 0        # borda invisível da janela maximizada
+        img = img.crop((m, m, w - m, h - m))
+        if img.convert("L").getextrema()[1] < 10:     # tudo preto: a janela não desenhou
+            return None
+        return img
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _escolher_metodo(hwnd, nome):
+    """No SlideInterpret, escolhe o método na caixa da barra de ferramentas (ex.: 'Spencer'). True se trocou."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    CB_GETCOUNT, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL = 0x0146, 0x0148, 0x0149, 0x014E
+    WM_COMMAND, CBN_SELCHANGE = 0x0111, 1
+    combos = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(h, _):
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(h, cls, 64)
+        if cls.value.lower() == "combobox":
+            combos.append(h)
+        return True
+    user32.EnumChildWindows(hwnd, WNDENUMPROC(cb), 0)
+    for c in combos:
+        n = user32.SendMessageW(c, CB_GETCOUNT, 0, 0)
+        for i in range(max(n, 0)):
+            L = user32.SendMessageW(c, CB_GETLBTEXTLEN, i, 0)
+            if L <= 0 or L > 200:
+                continue
+            b = ctypes.create_unicode_buffer(L + 1)
+            user32.SendMessageW(c, CB_GETLBTEXT, i, b)
+            if b.value.lower().startswith(nome.lower()):
+                user32.SendMessageW(c, CB_SETCURSEL, i, 0)
+                cid = user32.GetDlgCtrlID(c)
+                user32.SendMessageW(user32.GetParent(c), WM_COMMAND, (CBN_SELCHANGE << 16) | (cid & 0xFFFF), c)
+                return True
+    return False

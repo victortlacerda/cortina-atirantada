@@ -15,7 +15,23 @@ from . import entrada as E
 from . import manual as MAN
 from . import qs as QS
 
-NOMES_ESC = {"mais_economica": "Mais econômica", "equilibrada": "Equilibrada", "mais_conservadora": "Mais conservadora"}
+REFERENCIAS = [
+    "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 5629**: tirantes ancorados no terreno: projeto e execução. "
+    "Rio de Janeiro: ABNT, 2018.",
+    "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 6118**: projeto de estruturas de concreto. Rio de Janeiro: ABNT, 2023.",
+    "HACHICH, W. et al. (ed.). **Fundações**: teoria e prática. 2. ed. São Paulo: Pini, 1998.",
+    "ORTIGÃO, J. A. R. Ensaios de arrancamento para projeto de solo grampeado. **Solos e Rochas**, São Paulo, v. 20, "
+    "n. 1, p. 39-43, 1997.",
+    "RANKINE, W. J. M. On the stability of loose earth. **Philosophical Transactions of the Royal Society of London**, "
+    "London, v. 147, p. 9-27, 1857.",
+    "SCHMITT, P. Méthode empirique d'évaluation du coefficient de réaction du sol vis-à-vis des ouvrages de soutènement "
+    "souples. **Revue Française de Géotechnique**, Paris, n. 71, p. 3-10, 1995.",
+]
+REF_PROGRAMA = {
+    "plaxis": ["BENTLEY SYSTEMS. **PLAXIS 2D**: reference manual. Exton: Bentley Systems, 2024."],
+    "slide": ["ROCSCIENCE. **Slide**: 2D limit equilibrium slope stability analysis. Version 6.0. Toronto: Rocscience, 2010."],
+}
+NOMES_ESC = {"melhor_reprovada": "Melhor entre as reprovadas (NÃO aprovada)", "mais_economica": "Mais econômica", "equilibrada": "Equilibrada", "mais_conservadora": "Mais conservadora"}
 br = E.br
 
 
@@ -135,7 +151,56 @@ def tabela_analisadas(doc, analisadas, por_id, p, motor):
                + (f" ({por_id[i]['alt']['origem']})" if por_id.get(i, {}).get("alt", {}).get("origem") else "") for i in vistos])
 
 
-def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
+def figuras_caso(pasta, programa, h, p, log=print):
+    """Prints e desenhos do programa para um caso calculado (pasta casos/<id>)."""
+    from . import figuras_programa as FP
+    if not pasta or not h.get("id"):
+        return []
+    d = Path(pasta) / "casos" / h["id"]
+    if not d.exists():
+        return []
+    try:
+        if programa == "slide":
+            if p.get("slide_capturar_tela", "não") == "sim" and h.get("principal", True):
+                capturar_telas_slide(d, p, log)
+            return FP.slide(d)
+        if programa == "plaxis":
+            return FP.plaxis(d)
+    except Exception as e:  # noqa: BLE001
+        log(f"  figuras do caso {h['id']} falharam: {type(e).__name__}: {e}")
+    return []
+
+
+def capturar_telas_slide(d, p, log=print):
+    """Abre cada .slim calculado no SlideInterpret e guarda o print em <caso>/figuras (só uma vez por caso)."""
+    import json
+    from . import figuras_programa as FP
+    arq_res = d / "resultados.json"
+    try:
+        res = json.loads(arq_res.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    prints = res.get("prints") or []
+    feitos = {x["arquivo"] for x in prints}
+    slide_exe = Path(p.get("slide_exe") or FP.Path(p.get("slide_aslide", "")).parent / "Slide.exe")
+    exe = FP.interpret_slide(slide_exe)
+    telas = [(slide_exe, "nao_circular", "modelo", "Tela do Slide com o modelo (geometria, materiais, estaca, tirantes e NA)")]
+    for busca, rot in (("circular", "busca circular"), ("nao_circular", "busca não circular")):
+        telas.append((exe, busca, f"resultado_{busca}", f"Tela do SlideInterpret com o resultado da {rot} "
+                                                       "(método de Spencer: superfície crítica e mapa de FS)"))
+    for exe_, busca, nome, leg in telas:
+        slim = d / f"modelo_{busca}.slim"
+        alvo = d / "figuras" / f"slide_tela_{nome}.png"
+        if not slim.exists() or str(alvo) in feitos:
+            continue
+        log(f"  print do Slide: {d.name}, {nome.replace('_', ' ')}")
+        if FP.capturar_slide(slim, alvo, exe_, log=log, metodo=None if nome == "modelo" else "Spencer"):
+            prints.append({"arquivo": str(alvo), "legenda": leg})
+    res["prints"] = prints
+    arq_res.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+
+def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=None, programa="", log=print):
     alt, r = item["alt"], item["manual"]
     w = item.get("viga") or {}
     doc.h(1, f"{num}. {titulo}: {alt['id']}")
@@ -251,6 +316,11 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
         doc.tab(["Verificação", "Valor", "Limite", "Situação"], linhas)
         for a in v.get("avisos") or []:
             doc.p("Aviso: " + a)
+        fp = figuras_caso(pasta, programa, h, p, log)
+        if fp:
+            doc.p(f"Modelo, fases e resultados do caso {h['id']} no {'PLAXIS 2D' if programa == 'plaxis' else 'Slide'}:")
+            for arq, leg, fonte in fp:
+                doc.img(arq, leg, fonte)
     doc.h(2, f"{num}.9 Custo por metro de cortina")
     comp = MAN.composicao(r, alt["s"], par)
     doc.tab(["Item", "Quantidade", "Unidade", "Preço (R$)", "Subtotal (R$/m)"],
@@ -258,15 +328,23 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
             [["**Total**", "", "", "", f"**{br(sum(c[4] for c in comp), 2)}**"]])
     doc.h(2, f"{num}.10 Croquis")
     for arq, leg in figs or []:
-        doc.img(arq, leg)
+        doc.img(arq, leg, "elaborada pelo programa (croqui em escala)")
 
 
 def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem, log=print):
     programa = motor.nome if motor else p.get("programa", "")
     rot = motor.rotulo if motor else "programa"
+    meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+             "novembro", "dezembro"]
+    t = time.localtime()
     doc = DOC.Documento(f"Memória de cálculo: {p['nome']}",
-                        f"Cortina atirantada | {rot} | {p.get('obra') or ''} | {p.get('responsavel') or ''} | "
-                        f"gerada em {time.strftime('%d/%m/%Y %H:%M')}")
+                        f"Cortina atirantada, {rot}",
+                        meta={"empresa": p.get("empresa") or "", "autor": p.get("responsavel") or "",
+                              "obra": p.get("obra") or "", "local": p.get("cidade") or "",
+                              "data": f"{meses[t.tm_mon - 1]} de {t.tm_year}",
+                              "natureza": f"Memória de cálculo de cortina de estacas atirantada: dimensionamento, "
+                                          f"verificação no {rot} e escolha da alternativa. Gerada em "
+                                          f"{time.strftime('%d/%m/%Y %H:%M')}."})
     doc.h(1, "1. Objetivo e método")
     doc.p(f"Estudar alternativas de cortina de estacas atirantada para escavação de H = {br(p['H'])} m e escolher a mais "
           f"econômica, a equilibrada e a mais conservadora entre as aprovadas. Combinações estudadas: **{total}**; "
@@ -313,16 +391,26 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
         doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
     tabela_analisadas(doc, analisadas, por_id, p, motor)
     num = 7
-    if not esc:
+    if not esc or "melhor_reprovada" in esc:
         doc.h(1, f"{num}. Nenhuma alternativa aprovada")
         doc.p("Nenhuma alternativa passou em todos os critérios. Veja os motivos na seção 6 e amplie as listas "
-              "(mais linhas, espaçamento menor, ficha maior) ou revise os critérios.")
-    for chave in ("mais_economica", "equilibrada", "mais_conservadora"):
+              "(mais linhas, espaçamento menor, ficha maior) ou revise os critérios."
+              + (" A seção seguinte mostra, para referência, o passo a passo da reprovada com maior margem."
+                 if esc else ""))
+        num += 1
+    mostradas = {}
+    for chave in ("mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"):
         if chave not in esc or esc[chave] not in por_id:
             continue
+        if esc[chave] in mostradas:
+            doc.h(1, f"{num}. {NOMES_ESC[chave]}: {esc[chave]}")
+            doc.p(f"É a mesma alternativa da seção {mostradas[esc[chave]]} ({esc[chave]}); o passo a passo está lá.")
+            num += 1
+            continue
+        mostradas[esc[chave]] = num
         item = por_id[esc[chave]]
         res_prog = [h for h in analisadas if h["id_alt"] == esc[chave]]
-        passo_a_passo(doc, num, NOMES_ESC[chave], item, p, par, perfil, res_prog, figs.get(chave))
+        passo_a_passo(doc, num, NOMES_ESC[chave], item, p, par, perfil, res_prog, figs.get(chave), pasta, programa, log)
         num += 1
     doc.h(1, f"{num}. Limitações")
     doc.lista(["Os parâmetros do solo e os preços são do usuário; a memória mostra de onde saiu cada número adotado.",
@@ -331,6 +419,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                "O cálculo manual supõe camadas e NA horizontais e terreno horizontal dos dois lados.",
                "Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API usada: "
                "confira o modelo salvo (.p2dx) na primeira rodada."] + (motor.limitacoes if motor else []))
+    doc.referencias(REFERENCIAS + (REF_PROGRAMA.get(programa, [])))
     pm = pasta / "memoria"
     pm.mkdir(parents=True, exist_ok=True)
     html = DOC.para_html(doc, pm / "memoria_de_calculo.html")

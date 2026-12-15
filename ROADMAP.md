@@ -10,10 +10,16 @@ Legenda: [x] feito · [ ] a fazer · **prioridade** em negrito.
 - [x] Triagem de todas as combinações, Pareto, rodadas, correção, ranking.
 - [x] FS e deslocamento de toda alternativa; memória HTML/PDF/Word com croquis.
 - [x] Testes com PLAXIS e Slide falsos; teste da interface.
+- [x] Viga de coroamento como apoio no topo (mola ou fixo) e 1.ª linha abaixo da viga em longarina.
+- [x] Memória no padrão ABNT, técnico, preto e branco (capa, sumário, listas, Tabela/Figura N, fonte, referências).
+- [x] Prints na memória: desenhos do modelo, das fases e dos resultados; telas reais do Slide (modelo no
+      Slide.exe da área de trabalho, resultado Spencer no SlideInterpret), testadas no Slide 6.0 em 15/12/2026.
 
 ## Próximo
 - [ ] **Primeira rodada real no PLAXIS 2D** com o exemplo genérico: conferir os itens [não testado]
-      (placa, interfaces, tirantes, bulbos, carga, protensão, HS) e ajustar grafias da API.
+      (placa, interfaces, tirantes, bulbos, carga, protensão, HS, mola da viga no topo, export de imagens
+      do Output) e ajustar grafias da API.
+- [ ] Conferir as edições das referências bibliográficas antes de emitir uma memória.
 - [ ] **Primeira rodada real no Slide 6.0** com o exemplo genérico: conferir camadas genéricas, NA,
       estaca e tirantes gerados, e a leitura do `.s01`.
 - [ ] Comparar com um caso conhecido (modelo de validação antigo, FS 1,51 no Slide) entrando os dados

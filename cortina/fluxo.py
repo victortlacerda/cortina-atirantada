@@ -18,7 +18,30 @@ from . import alternativas as A
 from . import croquis as CR
 from . import entrada as E
 from . import memoria as MEM
+from . import manual as M
 from .perfil import Perfil
+
+IGNORAR_NO_HASH = {"nome", "obra", "responsavel", "empresa", "cidade", "obs", "plaxis_senha", "slide_capturar_tela",
+                   "plaxis_python", "plaxis_porta", "slide_aslide", "slide_timeout"}
+
+
+def arquivar_se_mudou(p, pasta, log=print):
+    """Se as entradas de cálculo mudaram desde a última execução, guarda os casos antigos em anterior_<data>
+    (os resultados antigos não valem para as entradas novas). Primeira execução: só grava a assinatura."""
+    import hashlib
+    import shutil
+    dados = json.dumps({k: v for k, v in p.items() if k not in IGNORAR_NO_HASH}, sort_keys=True, default=str)
+    h = hashlib.md5(dados.encode()).hexdigest()
+    arq = pasta / "entradas.md5"
+    antigo = arq.read_text().strip() if arq.exists() else None
+    if antigo and antigo != h and ((pasta / "analisadas.json").exists() or (pasta / "casos").exists()):
+        dest = pasta / time.strftime("anterior_%Y%m%d_%H%M%S")
+        dest.mkdir()
+        for nome in ("analisadas.json", "casos"):
+            if (pasta / nome).exists():
+                shutil.move(str(pasta / nome), str(dest / nome))
+        log(f"As entradas mudaram desde a última execução: casos antigos guardados em {dest.name}")
+    arq.write_text(h)
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -97,6 +120,8 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
     if erros:
         raise ValueError("Entradas com problema:\n- " + "\n- ".join(erros))
     pasta = pasta_projeto(p, programa)
+    pasta.mkdir(parents=True, exist_ok=True)
+    arquivar_se_mudou(p, pasta, log)
     (pasta / "casos").mkdir(parents=True, exist_ok=True)
     E.gravar(p, pasta / "projeto.json")
     adot, der = E.derivados(p)
@@ -128,6 +153,14 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
         hist = ler_json(pasta / "analisadas.json", [])
         feitos = {h["id"]: h for h in hist}
         analisadas = list(hist)
+        for h in hist:      # alternativas corrigidas de uma execução anterior: refaz o cálculo manual
+            if h["id_alt"] not in por_id and h.get("alt"):
+                r = M.avaliar(perfil, h["alt"], par)
+                if r is not None:
+                    x = {"alt": h["alt"], "manual": r}
+                    A.deslocamento([x], perfil, par, kh, log=lambda *_: None)
+                    x["descricao"] = A.descrever(x["alt"], r)
+                    por_id[h["id_alt"]] = x
         motor.abrir(p, log)
         try:
             fila = A.selecionar(itens, p["n_software"], assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
@@ -150,7 +183,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                         txt_d = f"{v['delta_H_pct']:.3f}%".replace(".", ",") if v["delta_H_pct"] is not None else "—"
                         log(f"    {res['id']}: FS = {v['FS'] if v['FS'] is None else round(v['FS'], 3)} | δ/H = {txt_d} "
                             f"({v['delta_fonte']}) | {'APROVADA' if v['aprovado'] else 'reprovada: ' + ', '.join(v['motivos'])}")
-                        reg = {"id": res["id"], "id_alt": item["alt"]["id"], "rodada": rodada,
+                        reg = {"id": res["id"], "id_alt": item["alt"]["id"], "rodada": rodada, "alt": item["alt"],
                                "variante": res.get("variante", ""), "principal": res.get("principal", True),
                                "res": res, "v": v, "custo": item["manual"]["custo"]["total"]}
                         if res["id"] in feitos:
@@ -190,10 +223,15 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
     esc = {k: v["id_alt"] for k, v in A.ranking(linhas).items()}
     if not esc:
         log("\nNenhuma alternativa aprovada: veja os motivos na memória e amplie as listas de alternativas.")
+    esc_mem = dict(esc)
+    if not esc:    # mostra ao menos a melhor reprovada (maior margem), com modelo, fases e resultados do programa
+        cand = sorted((l for l in linhas if l["id_alt"] in por_id), key=lambda l: -(l.get("margem_min") or 0))
+        if cand:
+            esc_mem = {"melhor_reprovada": cand[0]["id_alt"]}
     etapa("4. Croquis e gráficos")
-    figs = desenhar(p, esc, por_id, analisadas, pasta, log)
+    figs = desenhar(p, esc_mem, por_id, analisadas, pasta, log)
     etapa("5. Memória de cálculo")
-    arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem or not motor, log)
+    arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_mem, por_id, figs, motor, pasta, so_triagem or not motor, log)
     resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
     gravar_json(pasta / "resumo.json", resumo)
     log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")

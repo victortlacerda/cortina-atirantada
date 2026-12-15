@@ -65,6 +65,8 @@ CAMPOS = [
     C("nome", "projeto", "Nome do projeto", "", "Cortina atirantada", "Aparece no título da memória e no nome da pasta de resultados.", "txt"),
     C("obra", "projeto", "Obra / local", "", "", "Opcional.", "txt"),
     C("responsavel", "projeto", "Responsável técnico", "", "", "Opcional. Vai para a capa da memória.", "txt"),
+    C("empresa", "projeto", "Empresa / escritório", "", "", "Opcional. Topo da capa da memória (padrão ABNT).", "txt"),
+    C("cidade", "projeto", "Cidade", "", "", "Opcional. Rodapé da capa, com o mês e o ano.", "txt"),
     C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
     # 2. geometria
     C("H", "geometria", "Altura de escavação H", "m", 8.0,
@@ -234,7 +236,10 @@ CAMPOS = [
     # 14. Slide
     C("slide_aslide", "slide", "Motor do Slide (aslidew.exe)", "", r"C:\Users\User\Desktop\Slide\aslidew.exe",
       "Executável que calcula o .slim pela linha de comando (não precisa abrir o Slide).", "txt", prog="slide"),
-    C("slide_exe", "slide", "Slide.exe (para abrir um modelo)", "", r"C:\Users\User\Desktop\Slide\Slide.exe", "", "txt", prog="slide"),
+    C("slide_exe", "slide", "Slide.exe que o programa deve usar", "", r"C:\Users\User\Desktop\Slide\Slide.exe",
+      "O Slide é SEMPRE aberto por este executável (e o SlideInterpret da mesma pasta), para os prints da memória e "
+      "para abrir modelos. As DLLs que faltarem nessa pasta são procuradas na instalação do Slide 6.0 em Program Files.",
+      "txt", prog="slide"),
     C("slide_estaca", "slide", "Representação da estaca", "", "microestaca",
       "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca; espelho: região de concreto "
       "(c = 50 kPa, φ = 40°) com a largura da estaca.", "opcao", prog="slide", opcoes=["microestaca", "espelho"]),
@@ -248,6 +253,11 @@ CAMPOS = [
     C("slide_qs_pessimista", "slide", "Rodar também com o q_s pessimista", "", "sim",
       "Roda cada alternativa de novo com o menor q_s da lista (robustez).", "opcao", prog="slide", opcoes=["sim", "não"]),
     C("slide_timeout", "slide", "Tempo máximo por cálculo", "s", 600, "", "int", prog="slide"),
+    C("slide_capturar_tela", "slide", "Print da tela do Slide na memória", "", "sim",
+      "Para as alternativas escolhidas, o programa abre o SlideInterpret (mesma pasta do aslidew.exe) com o modelo "
+      "calculado, copia a janela e fecha. A janela aparece na tela por uns 15 s por busca: não mexa no mouse nesse "
+      "tempo. 'não': a memória fica só com os desenhos feitos pelo programa a partir dos arquivos do Slide.",
+      "opcao", prog="slide", opcoes=["sim", "não"]),
 ]
 
 CAMADA_COLUNAS = [

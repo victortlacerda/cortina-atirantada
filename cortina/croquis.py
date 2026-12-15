@@ -1,8 +1,7 @@
 """Croquis em escala da cortina atirantada: vista frontal, corte transversal e tirantes ao longo do eixo.
 
 Módulo comum do PLAXIS e do Slide: recebe um dicionário neutro (dados_de_alternativa monta a partir do projeto)
-e grava PNG com matplotlib. Mesmo estilo do memorial (Claude Doc): estacas em rosa, longarina em laranja,
-cabeças e bulbos em azul rgb(21, 102, 209).
+e grava PNG com matplotlib. Preto e branco (estilo técnico da memória): tons de cinza e tipos de linha.
 
     figs = desenhar_todos(dados_de_alternativa(projeto, item), pasta, prefixo="alt")
     # -> [(arquivo, legenda), ...] para vista frontal, corte e tirantes no eixo
@@ -17,21 +16,21 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-AZUL = (21 / 255, 102 / 255, 209 / 255)
-ROSA = "#c2185b"
-ROSA_CLARO = "#f8d7e3"
-LARANJA = "#e07b00"
-LARANJA_CLARO = "#ffe2bf"
-CINZA = "#555555"
-VERMELHO = "#d62828"
-CORES_CAMADAS = ["#f3e9d2", "#e6d5b8", "#cdbb9a", "#b8a682", "#a3926c"]
+from . import estilo_fig as EF
+
+# preto e branco (memória técnica): tons de cinza; o que era cor vira cinza escuro/claro
+AZUL = EF.PRETO
+ROSA = EF.PRETO
+ROSA_CLARO = "#e6e6e6"
+LARANJA = EF.CINZA_ESC
+LARANJA_CLARO = "#bfbfbf"
+CINZA = EF.CINZA
+VERMELHO = EF.PRETO
+CORES_CAMADAS = ["#ffffff", "#f0f0f0", "#e0e0e0", "#d0d0d0", "#c0c0c0"]
 
 
 def _plt():
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    return plt
+    return EF.plt()
 
 
 def br(x, n=1):
@@ -171,9 +170,9 @@ def corte(d, arquivo):
         if zb > H:
             ax.add_patch(plt.Rectangle((xmin, max(zt, H)), -xmin, zb - max(zt, H), color=cor, zorder=0))
         # nome no pé da camada, longe das pontas dos tirantes
-        ax.text(xmax + 0.8, zb - 0.25, c["nome"], ha="right", va="bottom", fontsize=8.5, color="#5b4a2f")
+        ax.text(xmax + 0.8, zb - 0.25, c["nome"], ha="right", va="bottom", fontsize=8.5, color="#000000")
         if zt > 0:
-            ax.plot([xmin, xmax + 1], [zt, zt], color="#8a7a5a", lw=0.6, ls="--")
+            ax.plot([xmin, xmax + 1], [zt, zt], color="#404040", lw=0.6, ls="--")
     # NA
     if d.get("zw") is not None and d["zw"] < zmax:
         ax.plot([xmin, xmax + 1], [d["zw"], d["zw"]], color=AZUL, lw=1, ls="-.")
@@ -185,14 +184,14 @@ def corte(d, arquivo):
         ax.text(xmax / 2, -1.25, f"sobrecarga q = {br(d['q'], 0)} kPa", ha="center", fontsize=8.5)
     # cunha ativa (do pé da escavação) e passiva (até a ponta)
     th = math.radians(45 + d["phi_cunha"] / 2)
-    ax.fill([0, H / math.tan(th), 0], [H, 0, 0], color=VERMELHO, alpha=0.10, zorder=1)
+    ax.fill([0, H / math.tan(th), 0], [H, 0, 0], facecolor="none", edgecolor="#808080", hatch="///", lw=0, zorder=1)
     ax.plot([0, H / math.tan(th)], [H, 0], color=VERMELHO, lw=1.2, ls="--")
     ax.text(H / math.tan(th) * 0.35, H * 0.45, f"zona ativa\n(45 + φ/2 = {br(math.degrees(th))}°)",
             color=VERMELHO, fontsize=8.5, ha="center")
     tp = math.radians(45 - d["phi_cunha"] / 2)
-    ax.fill([0, -D / math.tan(tp), 0], [H + D, H, H], color="#2e9e5b", alpha=0.12, zorder=1)
-    ax.plot([0, -D / math.tan(tp)], [H + D, H], color="#2e9e5b", lw=1.2, ls="--")
-    ax.text(-D / math.tan(tp) * 0.45, H + D * 0.35, "zona\npassiva", color="#2e9e5b", fontsize=8.5, ha="center")
+    ax.fill([0, -D / math.tan(tp), 0], [H + D, H, H], facecolor="none", edgecolor="#808080", hatch="\\\\\\", lw=0, zorder=1)
+    ax.plot([0, -D / math.tan(tp)], [H + D, H], color="#404040", lw=1.2, ls="--")
+    ax.text(-D / math.tan(tp) * 0.45, H + D * 0.35, "zona\npassiva", color="#404040", fontsize=8.5, ha="center")
     if d.get("viga"):
         b, h = d["viga"]
         ax.add_patch(plt.Rectangle((-b / 2, 0), b, h, facecolor="#d9d9d9", edgecolor=CINZA, lw=1.2, zorder=3.6))
@@ -290,10 +289,11 @@ def grafico_viga(curvas, H, tirantes, arquivo, titulo=""):
     """Deslocamento horizontal e momento ao longo da estaca. curvas: [(rótulo, z, u_mm, M), ...]."""
     plt = _plt()
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 6), sharey=True)
-    for rot, z, u, M in curvas:
-        a1.plot(u, z, lw=1.6, label=rot)
+    for k, (rot, z, u, M) in enumerate(curvas):
+        ls = EF.LINHAS[k % len(EF.LINHAS)]
+        a1.plot(u, z, lw=1.4, ls=ls, color="black", label=rot)
         if M is not None:
-            a2.plot(M, z, lw=1.6, label=rot)
+            a2.plot(M, z, lw=1.4, ls=ls, color="black", label=rot)
     for a in (a1, a2):
         a.axhline(H, color=CINZA, ls="--", lw=0.8)
         for t in tirantes:

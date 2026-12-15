@@ -154,9 +154,53 @@ def extrair_caso(s_i, g_i, senha, pasta, host="localhost"):
             if v is not None:
                 reg["bulbos"][t] = v
         saida["fases"].append(reg)
+    saida["prints"] = exportar_prints(g_o, pasta, log)
     saida["log_api"] = log
     with open(os.path.join(pasta, "resultados.json"), "w", encoding="utf-8") as fh:
         json.dump(saida, fh, ensure_ascii=False, indent=1)
     return saida
 
 
+
+
+def exportar_prints(g_o, pasta, log):
+    """Imagens do próprio Output (deslocamento total por fase e mecanismo na Safety). [não testado no PLAXIS real]
+
+    Usa o gráfico aberto no Output (g_o.Plots): troca a fase e o tipo de resultado e exporta PNG. Cada passo tenta
+    as grafias conhecidas; se nada funcionar, a memória fica só com os desenhos do programa."""
+    destino = os.path.join(pasta, "figuras")
+    os.makedirs(destino, exist_ok=True)
+    plot = opcional(log, "gráfico do Output", lambda: g_o.Plots[-1], lambda: g_o.Plots[0], lambda: list(g_o.Plots)[0])
+    if plot is None:
+        return []
+    fases = []
+    for f in g_o.Phases:
+        ident = str(valor(f.Identification)).split(" [")[0].strip()
+        if not ident.lower().startswith("initial"):
+            fases.append((ident, f))
+    if not fases:
+        return []
+    normais = [x for x in fases if not x[0].endswith("safety")]
+    seg = [x for x in fases if x[0].endswith("safety")]
+    escolha = []
+    if normais:
+        idx = sorted({0, len(normais) // 2, len(normais) - 1})
+        escolha += [(normais[i], ("Utot",), "deslocamento total |u|") for i in idx]
+    if seg:
+        escolha.append((seg[-1], ("dUtot", "IncrementalUtot", "Utot"), "incremento de deslocamento (mecanismo de ruptura)"))
+    saida = []
+    for (ident, f), nomes, rot in escolha:
+        arq = os.path.join(destino, f"plaxis_output_{ident}.png")
+
+        def _um(f=f, nomes=nomes, arq=arq):
+            tentar(log, "fase do gráfico", lambda: setattr(plot, "Phase", f), lambda: plot.setproperties("Phase", f))
+            rt = tentar(log, "tipo de resultado", *[lambda n=n: getattr(g_o.ResultTypes.Soil, n) for n in nomes])
+            tentar(log, "resultado do gráfico", lambda: setattr(plot, "ResultType", rt),
+                   lambda: plot.setproperties("ResultType", rt))
+            tentar(log, "exportar imagem", lambda: plot.export(arq, 1600, 1000), lambda: plot.export(arq))
+            if not os.path.exists(arq):
+                raise RuntimeError("o Output não gravou a imagem")
+            return arq
+        if opcional(log, f"print {ident}", _um):
+            saida.append({"arquivo": arq, "legenda": f"PLAXIS 2D Output, fase {ident}: {rot}"})
+    return saida

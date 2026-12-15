@@ -115,3 +115,33 @@ então só o deslocamento estimado muda. Croqui mostra o símbolo do apoio.
 Testado no exemplo (2 linhas, z1 = 2 m, viga 0,8 × 0,8): mola com L = 30/20/10 m dá k = 43/220/3518 kN/m/m e
 quase não muda o deslocamento (a protensão já empurra o topo contra o solo); apoio fixo reduz T1 de 183 para
 131 kN (R no topo 25 kN/m). Testes com PLAXIS e Slide falsos OK.
+
+## Prints dos programas e memória no padrão ABNT (15/12/2026)
+
+Victor sentiu falta de prints do PLAXIS e do Slide (modelo, fases, resultados) e pediu a memória num padrão
+técnico tipo ABNT, preto e branco.
+
+Feito:
+- `documento.py` reescrito: capa, sumário, lista de figuras e de tabelas, A4 com margens 3/3/2/2 cm,
+  Times New Roman 12, espaço 1,5, recuo 1,25 cm, justificado, página no canto superior direito, seções
+  numeradas automaticamente (primárias em maiúsculas), "Tabela N –" e "Figura N –" acima e "Fonte:" abaixo,
+  tabelas só com traços horizontais, equações numeradas, referências no fim; figuras em tons de cinza.
+  Vale para HTML, PDF (Edge) e Word (o sumário do Word é um campo: botão direito > Atualizar campo).
+- Croquis e gráficos em preto e branco (hachuras e tipos de linha, fonte serifada): `estilo_fig.py`.
+- `figuras_programa.py`: para cada caso calculado, desenho do modelo, das fases (PLAXIS) e dos resultados
+  (deslocamento e momento por fase, forças nos tirantes, recalque; no Slide, superfícies críticas e FS por
+  método). PLAXIS: o Output exporta imagens de fases e do mecanismo da Safety **[não testado]**. Slide:
+  captura de tela do Slide (modelo) e do SlideInterpret (resultado) das alternativas escolhidas.
+- Teste real no Slide 6.0 (exemplo genérico, 2 linhas, 120 combinações, 2 no Slide, 1 aprovada com
+  FS 1,639): as telas do Slide (modelo) e do SlideInterpret (Spencer, buscas circular e não circular)
+  entraram na memória. A captura usa PrintWindow, então funciona mesmo com outra janela na frente, e escolhe
+  Spencer na caixa de métodos. Exemplo em `docs/exemplo_memoria_slide/`.
+- Slide sempre aberto por `C:\Users\User\Desktop\Slide\Slide.exe` (campo `slide_exe`, configurável). Essa
+  cópia não tem `htmlayout.dll`: o programa põe a instalação de Program Files no PATH só do processo, sem
+  copiar nada.
+- Sem alternativa aprovada, a memória mostra o passo a passo da reprovada com maior margem; alternativa
+  repetida entre as escolhas aponta para a seção onde já está.
+- Retomada: entradas mudaram → casos antigos vão para `anterior_<data>`; alternativas corrigidas de uma
+  execução anterior são recalculadas à mão ao retomar (antes ficavam de fora da memória).
+- Referências (NBR 5629, NBR 6118, Hachich et al., Ortigão, Rankine, Schmitt, manuais do PLAXIS e do Slide):
+  conferir as edições antes de emitir.
