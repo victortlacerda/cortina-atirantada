@@ -1,0 +1,498 @@
+"""Entradas do projeto: lista única de campos (rótulo, unidade, padrão, explicação) usada pela interface HTML,
+pelo modo terminal e pela memória de cálculo. Também calcula os valores ADOTADOS pelo programa (os que o
+usuário não digita), sempre com a fórmula e o passo a passo, para aparecerem na tela e na memória.
+
+Convenções: unidades kN, m, kPa (exceto onde indicado); profundidades z positivas para baixo a partir do
+terreno atrás da cortina; x = 0 na face da cortina, x < 0 no lado escavado.
+
+Um projeto é um dicionário {chave: valor} com as chaves de CAMPOS, mais duas tabelas:
+    "camadas":  [{nome, tipo, espessura, gamma, gamma_sat, c, phi, E, nu, NSPT, Rinter}, ...] de cima para baixo
+    "sondagem": [{prof, N}, ...]  (opcional: perfil de N_SPT da sondagem)
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+from pathlib import Path
+
+# ----------------------------------------------------------------------------- grupos (ordem da tela)
+GRUPOS = [
+    ("projeto", "1. Identificação", "Nome do projeto e do responsável. Vão para a capa da memória de cálculo."),
+    ("geometria", "2. Escavação e sobrecarga",
+     "Altura escavada e sobrecarga no terreno atrás da cortina. O terreno é horizontal dos dois lados."),
+    ("solo", "3. Camadas de solo",
+     "Uma linha por camada, de cima para baixo, com os parâmetros efetivos. A última camada vai até o fundo do "
+     "modelo. Se o módulo E ficar em branco, o programa estima E pelo N_SPT (Teixeira e Godoy, 1996) e mostra a conta."),
+    ("sondagem", "4. Sondagem (N_SPT)",
+     "Opcional. Perfil de N_SPT da sondagem (golpes dos 30 cm finais). Se ficar vazio, vale o N_SPT de cada "
+     "camada. Usado nas correlações de atrito lateral do bulbo (Ortigão, Falconi)."),
+    ("agua", "5. Nível d'água", "Profundidade do NA atrás da cortina. No lado escavado o NA fica rebaixado no fundo da escavação."),
+    ("estaca", "6. Estacas (parede)", "Estacões espaçados que formam a cortina. Rigidez e peso vêm do concreto."),
+    ("empuxo", "7. Empuxo e ficha", "Hipóteses do cálculo manual de pré-dimensionamento (empuxo de Rankine com diagrama aparente)."),
+    ("tirante", "8. Tirantes (aço)", "Cordoalhas e fatores de segurança do aço (NBR 5629)."),
+    ("bulbo", "9. Bulbo e injeção", "Perfuração, injeção e atrito lateral do bulbo (q_s)."),
+    ("regras", "10. Regras de geometria dos tirantes", "Limites que toda alternativa precisa respeitar."),
+    ("variar", "11. Alternativas a estudar",
+     "Cada combinação destas listas vira uma alternativa de cortina, dimensionada à mão em segundos. As melhores "
+     "(custo x robustez) vão para o programa de cálculo. Escreva os valores separados por vírgula."),
+    ("criterios", "12. Critérios de aceitação", "O que uma alternativa precisa atender no programa de cálculo."),
+    ("precos", "13. Preços unitários (R$)", "Usados só para comparar alternativas. Troque pelos do seu orçamento."),
+    ("plaxis", "14. PLAXIS 2D", "Conexão com o PLAXIS 2D Input (servidor de scripts) e opções do modelo de elementos finitos."),
+    ("slide", "14. Slide", "Motor de cálculo do Slide (aslidew.exe) e opções do equilíbrio limite."),
+]
+
+TIPOS_SOLO = {   # Teixeira e Godoy (1996): E = α · K · N_SPT ; K em MPa
+    "areia com pedregulho": (3, 1.10), "areia": (3, 0.90), "areia siltosa": (3, 0.70), "areia argilosa": (3, 0.55),
+    "silte arenoso": (5, 0.45), "silte": (5, 0.35), "silte argiloso": (5, 0.25),
+    "argila arenosa": (7, 0.30), "argila siltosa": (7, 0.20), "argila": (7, 0.20),
+    "solo residual (silte arenoso)": (5, 0.45), "rocha alterada / saprolito": (3, 0.90),
+}
+
+CORDOALHAS = {   # área (mm²) e fptk (MPa), CP-190 RB
+    "12,7 mm CP-190 RB": (98.7, 1900.0),
+    "15,2 mm CP-190 RB": (140.0, 1900.0),
+}
+
+
+def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minimo=None, maximo=None):
+    return {"k": k, "g": g, "rot": rot, "un": un, "padrao": padrao, "ajuda": ajuda, "tipo": tipo, "prog": prog,
+            "opcoes": opcoes, "min": minimo, "max": maximo}
+
+
+CAMPOS = [
+    # 1. identificação
+    C("nome", "projeto", "Nome do projeto", "", "Cortina atirantada", "Aparece no título da memória e no nome da pasta de resultados.", "txt"),
+    C("obra", "projeto", "Obra / local", "", "", "Opcional.", "txt"),
+    C("responsavel", "projeto", "Responsável técnico", "", "", "Opcional. Vai para a capa da memória.", "txt"),
+    C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
+    # 2. geometria
+    C("H", "geometria", "Altura de escavação H", "m", 8.0,
+      "Desnível entre o terreno atrás da cortina e o fundo da escavação.", minimo=1.0, maximo=30.0),
+    C("q", "geometria", "Sobrecarga no terreno q", "kPa", 10.0,
+      "Carga vertical distribuída atrás da cortina (tráfego, edificação leve, canteiro). Use 0 se não houver.", minimo=0),
+    C("q_x1", "geometria", "Início da sobrecarga (distância da face)", "m", 0.0,
+      "Distância horizontal da face da cortina até o início da sobrecarga. No cálculo manual a sobrecarga é tratada "
+      "como uniforme e infinita (a favor da segurança); nos modelos numéricos ela vai de x1 a x2.", minimo=0),
+    C("q_x2", "geometria", "Fim da sobrecarga (distância da face)", "m", 30.0,
+      "Distância horizontal da face até o fim da sobrecarga. Se passar do contorno do modelo, é cortada no contorno.", minimo=0),
+    # 5. água
+    C("zw", "agua", "Profundidade do NA atrás da cortina", "m", 20.0,
+      "Profundidade do nível d'água medida a partir do terreno atrás da cortina. Use um valor grande (ex.: 99) "
+      "se não houver NA. No lado escavado o NA é considerado rebaixado até o fundo da escavação quando estiver acima "
+      "dele; a diferença gera empuxo hidrostático, somado ao empuxo de terra.", minimo=0),
+    # 6. estaca
+    C("D_estaca", "estaca", "Diâmetro do estacão D", "m", 0.60, "Diâmetro das estacas que formam a cortina.", minimo=0.2, maximo=2.0),
+    C("s_estaca", "estaca", "Espaçamento entre eixos das estacas", "m", 1.00,
+      "Distância entre os eixos de duas estacas vizinhas. O espaçamento dos tirantes é um múltiplo deste valor.", minimo=0.2),
+    C("fck", "estaca", "fck do concreto", "MPa", 30.0, "Resistência característica do concreto da estaca.", minimo=15, maximo=90),
+    C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118)", "", 1.0,
+      "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
+    C("gamma_concreto", "estaca", "Peso específico do concreto", "kN/m³", 25.0, "Peso da estaca (PLAXIS desconta o solo deslocado)."),
+    C("viga_topo", "estaca", "Viga de coroamento no topo", "", "comparar com e sem",
+      "Viga de concreto que une as cabeças das estacas. 'com viga': a 1.ª linha de tirantes pode ficar na própria "
+      "viga (z = h/2), sem longarina separada para ela, e a viga entra no custo. 'sem viga': cada linha tem a sua "
+      "longarina e a 1.ª linha fica a pelo menos a profundidade mínima abaixo. 'comparar com e sem': gera as duas "
+      "famílias de alternativas e mostra lado a lado.", "opcao", opcoes=["sem viga", "com viga", "comparar com e sem"]),
+    C("b_viga", "estaca", "Largura da viga de coroamento", "m", 0.80, "Só com viga."),
+    C("h_viga", "estaca", "Altura da viga de coroamento", "m", 0.80, "Só com viga. A linha de tirantes na viga fica em z = h/2."),
+    C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga", "m", 1.0,
+      "Sem viga de coroamento, a 1.ª linha precisa de cobertura de solo e de longarina própria."),
+    C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd", "kN·m", 300.0,
+      "Momento que a armadura da estaca resiste. Alternativas com momento maior são reprovadas. Use 0 para não verificar."),
+    C("V_Rd", "estaca", "Cortante resistente da estaca V_Rd", "kN", 0.0,
+      "Resistência ao cisalhamento de uma estaca. Com 0, o programa calcula só a parcela do concreto pela NBR 6118 "
+      "(modelo I, sem estribos) e mostra a conta. No Slide é a resistência do suporte Micro Pile."),
+    # 7. empuxo
+    C("fator_aparente", "empuxo", "Fator do diagrama aparente", "", 1.3,
+      "Empuxo total de projeto = fator · empuxo ativo de Rankine, distribuído como retângulo (diagrama aparente de "
+      "Terzaghi e Peck para cortinas com várias linhas de apoio)."),
+    C("FS_passivo", "empuxo", "FS do empuxo passivo na ficha", "", 1.5,
+      "O empuxo passivo na frente da ficha é dividido por este fator no cálculo da ficha (apoio livre)."),
+    C("ficha_min", "empuxo", "Ficha mínima", "m", 3.0, "Ficha (trecho da estaca abaixo do fundo) mínima, mesmo que o cálculo peça menos."),
+    C("ficha_max", "empuxo", "Ficha máxima", "m", 12.0, "Alternativas que pedem ficha maior são descartadas."),
+    C("passo_ficha", "empuxo", "Arredondamento da ficha", "m", 0.5, "A ficha calculada é arredondada para cima neste passo."),
+    # 8. tirante
+    C("cordoalha", "tirante", "Cordoalha", "", "12,7 mm CP-190 RB", "Tipo de cordoalha dos tirantes.", "opcao",
+      opcoes=list(CORDOALHAS)),
+    C("FS_aco", "tirante", "Fator de segurança do aço", "", 1.75,
+      "T_adm = 0,9 · fptk · A / FS (NBR 5629, tirante permanente: 1,75; provisório: 1,50)."),
+    C("E_aco", "tirante", "Módulo do aço da cordoalha", "GPa", 195.0, "Rigidez do trecho livre (EA)."),
+    C("cord_min", "tirante", "Cordoalhas por tirante: mínimo", "", 2, "Menor número de cordoalhas por tirante.", "int"),
+    C("cord_max", "tirante", "Cordoalhas por tirante: máximo", "", 8, "Alternativas que pedem mais são descartadas.", "int"),
+    C("sobra_cordoalha", "tirante", "Sobra de cordoalha além do furo", "m", 1.5, "Comprimento para cabeça e protensão (entra no custo)."),
+    # 9. bulbo
+    C("D_bulbo", "bulbo", "Diâmetro do bulbo (perfuração)", "m", 0.15, "Diâmetro do furo injetado no trecho ancorado.", minimo=0.05, maximo=0.5),
+    C("FS_bulbo", "bulbo", "Fator de segurança do bulbo", "", 2.0, "T_adm do bulbo = π · D · L_b · q_s / FS (NBR 5629)."),
+    C("p_inj", "bulbo", "Pressão de injeção", "kPa", 400.0,
+      "Pressão de injeção da calda no bulbo (bainha / reinjeção). Entra no método de Costa Nunes pela pressão residual."),
+    C("f_r", "bulbo", "Fração residual da pressão de injeção", "", 0.5,
+      "σ'_r (pressão residual efetiva no contato do bulbo) = f_r · p_inj. Na falta de ensaio, 0,4 a 0,6."),
+    C("qs_max", "bulbo", "Teto do atrito q_s", "kPa", 400.0, "Limite superior aplicado às correlações (N alto)."),
+    C("N_max", "bulbo", "Teto do N_SPT", "golpes", 50, "N acima disso (ex.: impenetrável) é limitado a este valor.", "int"),
+    C("E_bulbo", "bulbo", "Módulo da calda / bulbo", "GPa", 20.0, "Rigidez do bulbo no PLAXIS (embedded beam).", prog="plaxis"),
+    # 10. regras
+    C("livre_min", "regras", "Comprimento livre mínimo", "m", 5.0, "Trecho livre mínimo de qualquer tirante (NBR 5629 recomenda ≥ 3 m)."),
+    C("folga_cunha_abs", "regras", "Folga mínima além da cunha ativa", "m", 1.5,
+      "O bulbo começa depois da cunha ativa mais a maior das folgas (absoluta ou fração de H)."),
+    C("folga_cunha_H", "regras", "Folga além da cunha (fração de H)", "", 0.20, "Folga = fração · H. Vale a maior entre esta e a absoluta."),
+    C("bulbo_min", "regras", "Bulbo mínimo", "m", 4.0, "Comprimento mínimo do bulbo."),
+    C("bulbo_max", "regras", "Bulbo máximo", "m", 12.0, "Alternativas que pedem bulbo maior são descartadas."),
+    C("passo_comprimento", "regras", "Arredondamento dos comprimentos", "m", 0.5, "Livre e bulbo são arredondados para cima neste passo."),
+    C("vao_min", "regras", "Vão vertical mínimo entre linhas", "m", 1.2, "Bulbos muito próximos interagem."),
+    C("vao_min_fundo", "regras", "Distância mínima da última linha ao fundo", "m", 1.5,
+      "A escavação desce 0,5 m abaixo de cada linha antes de instalá-la; a última linha precisa ficar acima do fundo."),
+    C("vao_max_fundo", "regras", "Distância máxima da última linha ao fundo (2+ linhas)", "m", 4.0, "Balanço máximo abaixo da última linha."),
+    C("vao_max_fundo_1linha", "regras", "Distância máxima da linha ao fundo (1 linha)", "m", 6.5, "Para cortinas com uma linha só."),
+    C("escavar_abaixo", "regras", "Escavação abaixo de cada linha antes de instalá-la", "m", 0.5,
+      "Define as etapas construtivas do PLAXIS: escava até 0,5 m abaixo da linha, instala e protende, escava a próxima."),
+    # 11. variar
+    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes.", "lista"),
+    C("v_z1", "variar", "Profundidade da 1.ª linha", "m", "1.5, 2.0, 2.5", "Abaixo do topo da cortina.", "lista"),
+    C("v_vao", "variar", "Vão vertical entre linhas", "m", "2.0, 2.5, 3.0, 3.5", "Distância vertical entre linhas consecutivas.", "lista"),
+    C("v_s", "variar", "Espaçamento horizontal dos tirantes", "m", "1.0, 2.0, 3.0",
+      "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista"),
+    C("v_alfa", "variar", "Inclinação dos tirantes", "°", "15, 20", "Ângulo abaixo da horizontal.", "lista"),
+    C("v_qs", "variar", "Atrito do bulbo q_s", "kPa ou método", "minimo, 100",
+      "Métodos: ortigao (50 + 7,5 N), falconi (10 N), costa_nunes (c' + σ'_r tan φ'), minimo (o menor dos três) "
+      "ou um número em kPa (ex.: valor do ensaio de qualificação).", "lista"),
+    C("v_folga_livre", "variar", "Comprimento livre além do mínimo", "m", "0, 1", "Folga extra no trecho livre (robustez).", "lista"),
+    C("v_folga_bulbo", "variar", "Bulbo além do necessário", "m", "0", "Folga extra no bulbo.", "lista"),
+    C("v_cord_extra", "variar", "Cordoalhas além do necessário", "", "0", "Cordoalhas extras por tirante.", "lista"),
+    C("v_f_protensao", "variar", "Protensão / carga de projeto", "", "1.0", "Carga de protensão (incorporação) dividida pela carga de projeto.", "lista"),
+    C("v_folga_ficha", "variar", "Ficha além do mínimo", "m", "0, 1", "Folga extra na ficha.", "lista"),
+    # 12. critérios
+    C("FS_min", "criterios", "Fator de segurança global mínimo", "", 1.5,
+      "PLAXIS: redução de c-φ (ΣMsf). Slide: menor FS entre Spencer e GLE/Morgenstern-Price nas superfícies globais."),
+    C("delta_H_max_pct", "criterios", "Deslocamento horizontal máximo / H", "%", 0.30,
+      "Deslocamento horizontal máximo da cortina dividido pela altura escavada (0,2 a 0,5 % é usual)."),
+    C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina", "mm", 25.0, "Só no PLAXIS (o Slide não calcula recalque)."),
+    C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
+      "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
+    C("rodadas", "criterios", "Rodadas", "", 2,
+      "Na rodada seguinte, as reprovadas voltam corrigidas (ficha, livre ou carga maiores).", "int"),
+    # 13. preços
+    C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
+    C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, ""),
+    C("pr_cabeca_protensao_un", "precos", "Cabeça, placa, cunhas e protensão", "R$/tirante", 1500.0, ""),
+    C("pr_ensaio_un", "precos", "Ensaio de recebimento", "R$/tirante", 500.0, ""),
+    C("pr_longarina_m", "precos", "Longarina (viga de apoio)", "R$/m por linha", 900.0, ""),
+    C("pr_estaca_m", "precos", "Estacão com armadura mínima", "R$/m de estaca", 600.0, ""),
+    C("pr_M_coberto_armadura_min", "precos", "Momento coberto pela armadura mínima", "kN·m por estaca", 150.0,
+      "Acima disso, a armadura adicional entra no custo."),
+    C("pr_viga_topo_m", "precos", "Viga de coroamento (concreto, forma e aço)", "R$/m³", 2500.0,
+      "Custo por m³ de viga; por metro de cortina = b · h · preço."),
+    C("pr_aco_kg", "precos", "Armadura adicional (CA-50)", "R$/kg", 9.0, ""),
+    # 14. PLAXIS
+    C("plaxis_porta", "plaxis", "Porta do servidor do PLAXIS Input", "", 10000, "Porta definida ao abrir o PLAXIS (padrão 10000).", "int", prog="plaxis"),
+    C("plaxis_exe", "plaxis", "Executável do PLAXIS 2D Input", "", r"C:\Program Files\Bentley\Plaxis2D\Plaxis2DXInput.exe",
+      "Usado pelo botão que abre o PLAXIS com o servidor de scripts.", "txt", prog="plaxis"),
+    C("plaxis_python", "plaxis", "Pasta site-packages do Python do PLAXIS", "",
+      r"C:\ProgramData\Seequent\PLAXIS Python Distribution V3\python\Lib\site-packages",
+      "Onde está o pacote plxscripting. O programa acrescenta esta pasta ao Python.", "txt", prog="plaxis"),
+    C("modelos_solo", "plaxis", "Modelos constitutivos", "", "MC",
+      "MC (Mohr-Coulomb) e/ou HS (Hardening Soil). Ex.: 'MC' ou 'MC, HS' (HS dobra o tempo).", "lista", prog="plaxis"),
+    C("malha", "plaxis", "Tamanho relativo da malha", "", 0.05, "0,05 = medium; 0,035 = fine.", prog="plaxis"),
+    C("hs_fator_Eoed", "plaxis", "HS: Eoed,ref / E50,ref", "", 1.0, "Hardening Soil: E50,ref = E da camada.", prog="plaxis"),
+    C("hs_fator_Eur", "plaxis", "HS: Eur,ref / E50,ref", "", 3.0, "", prog="plaxis"),
+    C("hs_m", "plaxis", "HS: expoente m", "", 0.5, "", prog="plaxis"),
+    C("hs_pref", "plaxis", "HS: p_ref", "kPa", 100.0, "", prog="plaxis"),
+    C("hs_nu_ur", "plaxis", "HS: ν_ur", "", 0.2, "", prog="plaxis"),
+    # 14. Slide
+    C("slide_aslide", "slide", "Motor do Slide (aslidew.exe)", "", r"C:\Users\User\Desktop\Slide\aslidew.exe",
+      "Executável que calcula o .slim pela linha de comando (não precisa abrir o Slide).", "txt", prog="slide"),
+    C("slide_exe", "slide", "Slide.exe (para abrir um modelo)", "", r"C:\Users\User\Desktop\Slide\Slide.exe", "", "txt", prog="slide"),
+    C("slide_estaca", "slide", "Representação da estaca", "", "microestaca",
+      "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca; espelho: região de concreto "
+      "(c = 50 kPa, φ = 40°) com a largura da estaca.", "opcao", prog="slide", opcoes=["microestaca", "espelho"]),
+    C("slide_forca_tirante", "slide", "Aplicação da força do tirante", "", "ativa",
+      "ativa (Method A): tirante protendido, capacidades admissíveis; passiva (Method B): capacidades últimas.",
+      "opcao", prog="slide", opcoes=["ativa", "passiva"]),
+    C("slide_prof_min", "slide", "Profundidade mínima da superfície (busca não circular)", "m", 1.5,
+      "Descarta lentes rasas na face da escavação.", prog="slide"),
+    C("slide_exigir_bulbo_fora", "slide", "Reprovar se a superfície crítica cortar um bulbo", "", "sim",
+      "GEC-4: o bulbo deve ficar inteiro além da superfície que governa.", "opcao", prog="slide", opcoes=["sim", "não"]),
+    C("slide_qs_pessimista", "slide", "Rodar também com o q_s pessimista", "", "sim",
+      "Roda cada alternativa de novo com o menor q_s da lista (robustez).", "opcao", prog="slide", opcoes=["sim", "não"]),
+    C("slide_timeout", "slide", "Tempo máximo por cálculo", "s", 600, "", "int", prog="slide"),
+]
+
+CAMADA_COLUNAS = [
+    ("nome", "Nome", "", "txt"), ("tipo", "Tipo (para E pelo N)", "", "opcao"), ("espessura", "Espessura", "m", "num"),
+    ("gamma", "γ natural", "kN/m³", "num"), ("gamma_sat", "γ saturado", "kN/m³", "num"), ("c", "c'", "kPa", "num"),
+    ("phi", "φ'", "°", "num"), ("E", "E (vazio = pelo N)", "MPa", "num"), ("nu", "ν", "", "num"),
+    ("NSPT", "N_SPT médio", "golpes", "num"), ("Rinter", "R_inter (PLAXIS)", "", "num"),
+]
+
+CAMADAS_PADRAO = [
+    {"nome": "Argila siltosa (aterro)", "tipo": "argila siltosa", "espessura": 3.0, "gamma": 17.0, "gamma_sat": 18.0,
+     "c": 5.0, "phi": 25.0, "E": None, "nu": 0.33, "NSPT": 6, "Rinter": 0.67},
+    {"nome": "Silte arenoso (solo residual)", "tipo": "solo residual (silte arenoso)", "espessura": 7.0, "gamma": 18.0,
+     "gamma_sat": 19.0, "c": 10.0, "phi": 28.0, "E": None, "nu": 0.30, "NSPT": 15, "Rinter": 0.67},
+    {"nome": "Solo residual jovem", "tipo": "solo residual (silte arenoso)", "espessura": 20.0, "gamma": 19.0,
+     "gamma_sat": 20.0, "c": 15.0, "phi": 32.0, "E": None, "nu": 0.30, "NSPT": 30, "Rinter": 0.67},
+]
+
+POR_CHAVE = {c["k"]: c for c in CAMPOS}
+CHAVES_VARIAR = ["n_linhas", "z1", "vao", "s", "alfa", "qs", "folga_livre", "folga_bulbo", "cord_extra",
+                 "f_protensao", "folga_ficha", "viga_topo"]
+GAMMA_W = 10.0
+
+
+# ----------------------------------------------------------------------------- projeto
+def padrao(programa="ambos"):
+    p = {c["k"]: c["padrao"] for c in CAMPOS if c["prog"] in ("ambos", programa) or programa == "ambos"}
+    p["camadas"] = copy.deepcopy(CAMADAS_PADRAO)
+    p["sondagem"] = []
+    p["programa"] = programa
+    return p
+
+
+def esquema(programa):
+    """O que a interface precisa para montar o formulário."""
+    grupos = [g for g in GRUPOS if g[0] not in ("plaxis", "slide") or g[0] == programa]
+    return {"programa": programa,
+            "grupos": [{"id": g, "titulo": t, "texto": x} for g, t, x in grupos],
+            "campos": [c for c in CAMPOS if c["prog"] in ("ambos", programa)],
+            "camada_colunas": [{"k": k, "rot": r, "un": u, "tipo": t} for k, r, u, t in CAMADA_COLUNAS],
+            "tipos_solo": list(TIPOS_SOLO), "padrao": padrao(programa)}
+
+
+def _num(v):
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    return float(str(v).replace(",", ".").strip())
+
+
+def lista(v):
+    """'1, 2, 3' ou '1.5; 2' -> [1.0, 2.0]; textos ficam texto (métodos de q_s, modelos)."""
+    if isinstance(v, (list, tuple)):
+        itens = list(v)
+    else:
+        txt = str(v)
+        if ";" in txt:          # "1,5; 2,0": separador ; e vírgula decimal
+            itens = [x.strip() for x in txt.split(";")]
+        else:                   # "1.5, 2.0" ou "1.5 2.0": separador vírgula/espaço e ponto decimal
+            itens = txt.replace(",", " ").split()
+    saida = []
+    for x in itens:
+        x = str(x).strip().strip(",")
+        if not x:
+            continue
+        try:
+            saida.append(float(x.replace(",", ".")))
+        except ValueError:
+            saida.append(x.lower())
+    return saida
+
+
+def normalizar(p):
+    """Completa com os padrões, converte números e confere o que é obrigatório. Devolve (projeto, erros)."""
+    prog = p.get("programa", "ambos")
+    base = padrao(prog)
+    base.update({k: v for k, v in p.items() if v is not None})
+    erros = []
+    for c in CAMPOS:
+        if c["k"] not in base:
+            continue
+        v = base[c["k"]]
+        try:
+            if c["tipo"] in ("num", "int"):
+                x = _num(v)
+                if x is None:
+                    x = float(c["padrao"])
+                if c["tipo"] == "int":
+                    x = int(round(x))
+                if c["min"] is not None and x < c["min"]:
+                    erros.append(f"{c['rot']}: mínimo {c['min']}")
+                if c["max"] is not None and x > c["max"]:
+                    erros.append(f"{c['rot']}: máximo {c['max']}")
+                base[c["k"]] = x
+            elif c["tipo"] == "lista":
+                base[c["k"]] = lista(v)
+                if not base[c["k"]]:
+                    erros.append(f"{c['rot']}: lista vazia")
+            else:
+                base[c["k"]] = "" if v is None else str(v)
+        except (TypeError, ValueError):
+            erros.append(f"{c['rot']}: valor inválido ({v!r})")
+    cams = []
+    for i, cm in enumerate(base.get("camadas") or [], 1):
+        d = dict(cm)
+        for k in ("espessura", "gamma", "gamma_sat", "c", "phi", "E", "nu", "NSPT", "Rinter"):
+            try:
+                d[k] = _num(d.get(k))
+            except ValueError:
+                erros.append(f"camada {i}: {k} inválido")
+                d[k] = None
+        for k in ("gamma", "c", "phi"):
+            if d.get(k) is None:
+                erros.append(f"camada {i} ({d.get('nome') or 'sem nome'}): falta {k}")
+        if d.get("espessura") is None or d["espessura"] <= 0:
+            erros.append(f"camada {i}: espessura deve ser > 0")
+        d["nome"] = d.get("nome") or f"Camada {i}"
+        d["tipo"] = d.get("tipo") if d.get("tipo") in TIPOS_SOLO else "silte"
+        cams.append(d)
+    if not cams:
+        erros.append("informe pelo menos uma camada de solo")
+    base["camadas"] = cams
+    son = []
+    for s in base.get("sondagem") or []:
+        try:
+            z, n = _num(s.get("prof")), _num(s.get("N"))
+        except (ValueError, AttributeError):
+            continue
+        if z is not None and n is not None:
+            son.append({"prof": z, "N": n})
+    base["sondagem"] = sorted(son, key=lambda s: s["prof"])
+    if not erros and base["q_x2"] <= base["q_x1"] and base["q"] > 0:
+        erros.append("o fim da sobrecarga deve ficar depois do início")
+    return base, erros
+
+
+def ler(caminho):
+    p = json.loads(Path(caminho).read_text(encoding="utf-8"))
+    return p
+
+
+def gravar(p, caminho):
+    q = {k: v for k, v in p.items() if not k.startswith("_") and k not in ("plaxis_senha",)}
+    Path(caminho).parent.mkdir(parents=True, exist_ok=True)
+    Path(caminho).write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+    return caminho
+
+
+# ----------------------------------------------------------------------------- valores adotados / calculados
+def br(x, n=2):
+    if x is None:
+        return "—"
+    if isinstance(x, str):
+        return x
+    return f"{x:,.{n}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def E_camada(cm):
+    """E (kPa) da camada e a explicação: informado ou Teixeira e Godoy (E = α · K · N)."""
+    if cm.get("E"):
+        return cm["E"] * 1000.0, f"informado pelo usuário: E = {br(cm['E'], 1)} MPa"
+    a, K = TIPOS_SOLO[cm["tipo"]]
+    N = cm.get("NSPT") or 10.0
+    E = a * K * N
+    return E * 1000.0, (f"Teixeira e Godoy (1996), {cm['tipo']}: E = α · K · N = {a} · {br(K)} · {br(N, 0)} = "
+                        f"{br(E, 1)} MPa")
+
+
+def derivados(p):
+    """Valores calculados pelo programa a partir das entradas: [{rot, valor, un, conta}] e um dicionário."""
+    out, d = [], {}
+
+    def add(chave, rot, valor, un, conta):
+        d[chave] = valor
+        out.append({"k": chave, "rot": rot, "valor": valor, "un": un, "conta": conta})
+
+    fck, De, se = p["fck"], p["D_estaca"], p["s_estaca"]
+    Eci = p["alfa_E"] * 5600 * math.sqrt(fck)
+    ai = min(0.8 + 0.2 * fck / 80, 1.0)
+    Ecs = ai * Eci
+    add("Ecs", "Módulo secante do concreto Ecs", Ecs, "MPa",
+        f"NBR 6118: Eci = αE · 5600 · √fck = {br(p['alfa_E'])} · 5600 · √{br(fck, 0)} = {br(Eci, 0)} MPa; "
+        f"αi = 0,8 + 0,2 · fck/80 = {br(ai, 3)} (≤ 1); Ecs = αi · Eci = {br(Ecs, 0)} MPa")
+    A = math.pi * De ** 2 / 4
+    I = math.pi * De ** 4 / 64
+    add("A_est", "Área da estaca", A, "m²", f"A = π · D² / 4 = π · {br(De)}² / 4 = {br(A, 4)} m²")
+    add("I_est", "Inércia da estaca", I, "m⁴", f"I = π · D⁴ / 64 = {br(I, 5)} m⁴")
+    EA = Ecs * 1000 * A / se
+    EI = Ecs * 1000 * I / se
+    add("EA_parede", "Rigidez axial por metro de cortina", EA, "kN/m",
+        f"EA = Ecs · A / s = {br(Ecs * 1000, 0)} · {br(A, 4)} / {br(se)} = {br(EA, 0)} kN/m")
+    add("EI_parede", "Rigidez à flexão por metro de cortina", EI, "kN·m²/m",
+        f"EI = Ecs · I / s = {br(Ecs * 1000, 0)} · {br(I, 5)} / {br(se)} = {br(EI, 0)} kN·m²/m")
+    g1 = p["camadas"][0]["gamma"]
+    w = (p["gamma_concreto"] - g1) * A / se
+    add("w_parede", "Peso da placa no PLAXIS (além do solo deslocado)", w, "kN/m/m",
+        f"w = (γc − γsolo) · A / s = ({br(p['gamma_concreto'], 0)} − {br(g1, 1)}) · {br(A, 4)} / {br(se)} = {br(w, 3)}")
+    # cisalhamento da estaca (NBR 6118 modelo I, só concreto)
+    fctd = 0.21 * fck ** (2 / 3) / 1.4
+    bw = De * math.sqrt(math.pi) / 2
+    dd = 0.9 * bw
+    Vc = 0.6 * fctd * 1000 * bw * dd
+    if p.get("V_Rd"):
+        add("V_estaca", "Cortante resistente da estaca", p["V_Rd"], "kN", "informado pelo usuário")
+    else:
+        add("V_estaca", "Cortante resistente da estaca (só concreto)", Vc, "kN",
+            f"NBR 6118 modelo I: fctd = 0,21 · fck^(2/3) / 1,4 = {br(fctd, 3)} MPa; círculo trocado por quadrado de mesma "
+            f"área: bw = D · √π / 2 = {br(bw, 3)} m, d = 0,9 · bw = {br(dd, 3)} m; Vc0 = 0,6 · fctd · bw · d = {br(Vc, 1)} kN")
+    # aço
+    Ap, fptk = CORDOALHAS[p["cordoalha"]]
+    Tadm = 0.9 * fptk * 1000 * Ap * 1e-6 / p["FS_aco"]
+    add("A_cord", "Área de uma cordoalha", Ap, "mm²", f"{p['cordoalha']}: A = {br(Ap, 1)} mm², fptk = {br(fptk, 0)} MPa")
+    add("T_adm_cordoalha", "Carga admissível por cordoalha", Tadm, "kN",
+        f"T_adm = 0,9 · fptk · A / FS = 0,9 · {br(fptk, 0)} · {br(Ap, 1)}·10⁻³ / {br(p['FS_aco'])} = {br(Tadm, 1)} kN")
+    EAc = p["E_aco"] * 1e6 * Ap * 1e-6
+    add("EA_cordoalha", "Rigidez axial de uma cordoalha", EAc, "kN",
+        f"EA = E · A = {br(p['E_aco'], 0)}·10⁶ · {br(Ap, 1)}·10⁻⁶ = {br(EAc, 0)} kN")
+    sr = p["f_r"] * p["p_inj"]
+    add("sigma_r", "Pressão residual efetiva da injeção σ'_r", sr, "kPa",
+        f"σ'_r = f_r · p_inj = {br(p['f_r'])} · {br(p['p_inj'], 0)} = {br(sr, 1)} kPa (no bulbo vale max(σ'_v; σ'_r))")
+    # NA no lado escavado
+    zwe = max(p["zw"], p["H"])
+    add("zw_escavacao", "NA no lado escavado (profundidade)", zwe, "m",
+        f"z_w,esc = max(z_w; H) = max({br(p['zw'])}; {br(p['H'])}) = {br(zwe)} m: rebaixado no fundo quando estiver acima dele")
+    # camadas: E e K
+    z = 0.0
+    cam = []
+    for i, cm in enumerate(p["camadas"]):
+        E, txt = E_camada(cm)
+        nu = cm.get("nu") or 0.3
+        Eoed = E * (1 - nu) / ((1 + nu) * (1 - 2 * nu))
+        ka = math.tan(math.radians(45 - cm["phi"] / 2)) ** 2
+        cam.append({"i": i, "nome": cm["nome"], "z_topo": z, "z_base": z + cm["espessura"], "E": E, "E_txt": txt,
+                    "Eoed": Eoed, "Ka": ka, "Kp": 1 / ka, "K0": 1 - math.sin(math.radians(cm["phi"])),
+                    "kh": 2.1 * Eoed ** (4 / 3) / EI ** (1 / 3)})
+        z += cm["espessura"]
+    d["camadas"] = cam
+    for c in cam:
+        add(f"E_{c['i']}", f"E da camada {c['nome']}", c["E"] / 1000, "MPa", c["E_txt"])
+    for c in cam:
+        add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
+            f"Rankine: Ka = tan²(45 − φ/2) = {br(c['Ka'], 3)}; Kp = 1/Ka = {br(c['Kp'], 3)}; "
+            f"Jaky: K0 = 1 − sen φ = {br(c['K0'], 3)}")
+    for c in cam:
+        add(f"kh_{c['i']}", f"Coeficiente de reação horizontal: {c['nome']}", c["kh"], "kN/m³",
+            f"Schmitt (1995): Eoed = E(1−ν)/((1+ν)(1−2ν)) = {br(c['Eoed'], 0)} kPa; "
+            f"k_h = 2,1 · Eoed^(4/3) / EI^(1/3) = {br(c['kh'], 0)} kN/m³ (viga sobre apoio elástico, estimativa do deslocamento)")
+    return out, d
+
+
+def parametros(p):
+    """Dicionário usado pelo cálculo manual e pela otimização (mesmos nomes dos pacotes anteriores)."""
+    _, d = derivados(p)
+    par = {k: p[k] for k in ("fator_aparente", "FS_passivo", "FS_bulbo", "D_bulbo", "cord_min", "cord_max",
+                             "bulbo_min", "bulbo_max", "livre_min", "folga_cunha_abs", "folga_cunha_H", "vao_min_fundo",
+                             "vao_max_fundo", "vao_max_fundo_1linha", "vao_min", "ficha_min", "ficha_max",
+                             "passo_ficha", "passo_comprimento", "escavar_abaixo", "D_estaca", "s_estaca",
+                             "b_viga", "h_viga", "z1_min_sem_viga")}
+    par["M_Rd_estaca"] = p["M_Rd"] or None
+    par["T_adm_cordoalha"] = d["T_adm_cordoalha"]
+    par["EA_cordoalha"] = d["EA_cordoalha"]
+    par["EI_parede"] = d["EI_parede"]
+    par["precos"] = {k[3:]: p[k] for k in p if k.startswith("pr_")}
+    par["precos"]["sobra_cordoalha"] = p["sobra_cordoalha"]
+    par["atrito"] = {"NSPT_perfil": [(s["prof"], s["N"]) for s in p.get("sondagem") or []],
+                     "N_max": p["N_max"], "abaixo_impenetravel": False,
+                     "sigma_r": d["sigma_r"], "qs_max": p["qs_max"]}
+    par["qs_opcoes"] = list(p["v_qs"])
+    par["derivados"] = d
+    return par
+
+
+def grade(p):
+    """Listas a combinar. viga_topo: 0 = sem viga, 1 = com viga (com viga, z1 ganha a opção h/2, tirante na viga)."""
+    g = {k: list(p["v_" + k]) for k in CHAVES_VARIAR if k != "viga_topo"}
+    op = p.get("viga_topo", "sem viga")
+    g["viga_topo"] = [0] if op == "sem viga" else ([1] if op == "com viga" else [0, 1])
+    if 1 in g["viga_topo"]:
+        g["z1"] = sorted(set(g["z1"]) | {round(p["h_viga"] / 2, 2)})
+    return g

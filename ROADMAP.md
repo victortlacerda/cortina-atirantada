@@ -1,0 +1,41 @@
+# Roadmap
+
+Legenda: [x] feito · [ ] a fazer · **prioridade** em negrito.
+
+## Feito (versão 1.0, 15/12/2026)
+- [x] Programa do PLAXIS e programa do Slide separados, abertos por .bat, interface HTML e terminal.
+- [x] Todas as entradas informadas e explicadas; adotados e calculados mostrados com fórmula.
+- [x] Camadas genéricas, NA, sobrecarga, correlações de E, k_h e q_s, pressão de injeção, FS do passivo.
+- [x] Viga de coroamento: sem / com / comparar com e sem.
+- [x] Triagem de todas as combinações, Pareto, rodadas, correção, ranking.
+- [x] FS e deslocamento de toda alternativa; memória HTML/PDF/Word com croquis.
+- [x] Testes com PLAXIS e Slide falsos; teste da interface.
+
+## Próximo
+- [ ] **Primeira rodada real no PLAXIS 2D** com o exemplo genérico: conferir os itens [não testado]
+      (placa, interfaces, tirantes, bulbos, carga, protensão, HS) e ajustar grafias da API.
+- [ ] **Primeira rodada real no Slide 6.0** com o exemplo genérico: conferir camadas genéricas, NA,
+      estaca e tirantes gerados, e a leitura do `.s01`.
+- [ ] Comparar com um caso conhecido (modelo de validação antigo, FS 1,51 no Slide) entrando os dados
+      pela interface nova.
+- [ ] Trocar preços unitários e M_Rd provisórios pelos do orçamento real.
+
+## Cálculo
+- [ ] Viga sobre apoio elástico por etapas (escavação + protensão por fase) para o deslocamento da
+      triagem/Slide ficar mais realista (hoje é uma etapa só a partir de K0, tende a subestimar).
+- [ ] Terreno inclinado atrás da cortina e camadas inclinadas.
+- [ ] NA diferente por fase e rebaixamento; percolação.
+- [ ] Sobrecarga em faixa (Boussinesq) no cálculo manual.
+- [ ] Verificação da estaca à flexão com armadura dimensionada (hoje compara com M_Rd informado).
+- [ ] Punção/flexão da longarina e da viga de coroamento.
+- [ ] Estabilidade global de Kranz como verificação manual adicional.
+
+## Programas
+- [ ] PLAXIS: deslocamento por fase e envoltória de momentos na memória; opção de malha refinada.
+- [ ] Slide: análise probabilística/sensibilidade opcional pela interface.
+- [ ] Rodar PLAXIS e Slide para o mesmo projeto e comparar LEM × FEM numa memória única.
+
+## Interface e relatórios
+- [ ] Importar sondagem de planilha (xlsx/csv).
+- [ ] Gráficos de FS × custo e δ × custo na página de resultados.
+- [ ] Desenho DXF da alternativa escolhida.

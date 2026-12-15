@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cortina atirantada</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="titulo">Cortina atirantada</h1>
+    <p class="sub">Preencha as entradas de cima para baixo. Cada campo tem a explicação logo abaixo. À direita: croqui
+      em escala que acompanha o que você digita e os valores que o programa calcula sozinho, com a conta.</p>
+  </div>
+  <div class="acoes-topo">
+    <select id="lista-projetos"><option value="">Abrir projeto salvo...</option></select>
+    <button id="bt-salvar" class="sec">Salvar projeto</button>
+  </div>
+</header>
+
+<main>
+  <section id="formulario"></section>
+
+  <aside id="painel">
+    <div class="cartao">
+      <h3>Corte (em escala)</h3>
+      <div id="croqui-corte"></div>
+      <p class="legenda" id="legenda-croqui">Exemplo de layout com os primeiros valores das listas da seção 11.</p>
+    </div>
+    <div class="cartao">
+      <h3>Vista frontal</h3>
+      <div id="croqui-frente"></div>
+    </div>
+    <div class="cartao">
+      <h3>Calculado pelo programa</h3>
+      <div id="erros"></div>
+      <div id="derivados"></div>
+    </div>
+  </aside>
+</main>
+
+<section id="rodar" class="cartao largo">
+  <h2>Calcular</h2>
+  <p>
+    <b>Só triagem</b>: dimensiona à mão todas as combinações, estima o deslocamento de cada uma (viga sobre apoio
+    elástico) e gera a memória, sem abrir o programa de cálculo (segundos a 1 minuto).<br>
+    <b id="rot-rodar">Rodar no programa</b>: faz a triagem e leva as melhores alternativas ao programa, que monta o
+    modelo, calcula, lê os resultados, corrige as reprovadas e gera a memória com FS e deslocamento de cada caso.
+  </p>
+  <div id="bloco-plaxis" class="so-plaxis">
+    <label>Senha do servidor de scripts do PLAXIS (não fica salva):
+      <input type="password" id="senha-plaxis" autocomplete="off"></label>
+    <button id="bt-abrir-plaxis" class="sec">Abrir o PLAXIS com o servidor de scripts</button>
+    <span class="dica">Depois de abrir, clique em Continue no aviso de licença do PLAXIS.</span>
+  </div>
+  <div class="botoes">
+    <button id="bt-triagem" class="sec">Só triagem (sem o programa)</button>
+    <button id="bt-rodar">Rodar no programa</button>
+  </div>
+  <div id="andamento" hidden>
+    <p><b>Etapa:</b> <span id="etapa"></span> <span id="tempo"></span></p>
+    <pre id="log"></pre>
+  </div>
+  <div id="resultado" hidden></div>
+</section>
+
+<footer>Cortina atirantada · núcleo comum PLAXIS 2D / Slide · os resultados ficam na pasta <code>resultados</code></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

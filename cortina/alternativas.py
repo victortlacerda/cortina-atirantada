@@ -1,0 +1,203 @@
+"""Geração e escolha das alternativas de cortina (comum ao PLAXIS e ao Slide).
+
+1. triagem(): todas as combinações das listas "Alternativas a estudar", cada uma dimensionada à mão
+   (manual.avaliar). Descarta as que não fecham (bulbo maior que o máximo, ficha maior que a máxima...).
+2. deslocamento(): viga sobre apoio elástico em cada alternativa que fecha (estimativa de δ e M).
+3. selecionar(): fronteira de Pareto custo × robustez; leva ao programa a mais barata, a mais robusta,
+   a melhor de cada número de linhas e outras espalhadas na fronteira.
+4. corrigir(): versões das reprovadas no programa (ficha e livre maiores, carga corrigida, mais linhas).
+5. ranking(): mais econômica, equilibrada e mais conservadora entre as aprovadas.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import itertools
+import json
+import math
+
+from . import manual as M
+from . import qs as QS
+from . import viga as V
+from .entrada import CHAVES_VARIAR
+
+
+def ident(alt):
+    txt = json.dumps({k: alt.get(k) for k in CHAVES_VARIAR + ["fator_carga"]}, sort_keys=True)
+    return f"alt_{int(alt['n_linhas'])}L_{hashlib.md5(txt.encode()).hexdigest()[:6]}"
+
+
+def descrever(alt, r):
+    lin = "; ".join(f"{li['nome']} z={li['z']:.1f} {li['n_cord']}φ Ll={li['L_livre']:.1f} Lb={li['L_bulbo']:.1f}"
+                    for li in r["linhas"])
+    vt = "com viga, " if alt.get("viga_topo") else "sem viga, "
+    return (vt + f"{int(alt['n_linhas'])} linha(s), s = {alt['s']:.1f} m, α = {alt['alfa']:.0f}°, q_s: {QS.rotulo(alt['qs'])}, "
+            f"ficha {r['D']:.1f} m | {lin}").replace(".", ",")
+
+
+def triagem(perfil, grade, par, log=print):
+    vistos, saida, total = set(), [], 0
+    for valores in itertools.product(*[grade[k] for k in CHAVES_VARIAR]):
+        alt = dict(zip(CHAVES_VARIAR, valores))
+        alt["n_linhas"] = int(alt["n_linhas"])
+        alt["cord_extra"] = int(alt["cord_extra"])
+        alt["viga_topo"] = int(alt["viga_topo"])
+        if alt["n_linhas"] == 1:
+            alt["vao"] = 0.0
+        chave = tuple(str(alt[k]) for k in CHAVES_VARIAR)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        total += 1
+        r = M.avaliar(perfil, alt, par)
+        if r is None:
+            continue
+        alt["id"] = ident(alt)
+        saida.append({"alt": alt, "manual": r})
+    log(f"Triagem: {total} combinações; {len(saida)} fecham no cálculo manual; "
+        f"{sum(1 for x in saida if x['manual']['ok'])} sem alerta de momento.")
+    return saida, total
+
+
+def deslocamento(itens, perfil, par, kh, log=print, limite=4000):
+    """Viga sobre apoio elástico nas alternativas (as mais baratas primeiro, até `limite`)."""
+    cache = {}
+    ordem = sorted(itens, key=lambda x: x["manual"]["custo"]["total"])
+    for k, x in enumerate(ordem):
+        if k >= limite:
+            break
+        a, r = x["alt"], x["manual"]
+        chave = (r["D"], a["s"], a["alfa"], tuple((li["z"], li["n_cord"], li["L_livre"], li["protensao"]) for li in r["linhas"]))
+        if chave not in cache:
+            cache[chave] = V.calcular(perfil, r, a, par, kh)
+        w = cache[chave]
+        x["viga"] = w
+        if w:
+            r["M_viga"] = w["M_max_estaca"]
+    n = sum(1 for x in itens if x.get("viga"))
+    log(f"Deslocamento por viga sobre apoio elástico: {n} alternativa(s) ({len(cache)} geometrias diferentes).")
+
+
+def pareto(itens):
+    ordem = sorted(itens, key=lambda x: (x["manual"]["custo"]["total"], -x["manual"]["robustez"]))
+    front, melhor = [], -1e9
+    for x in ordem:
+        if x["manual"]["robustez"] > melhor + 1e-9:
+            front.append(x)
+            melhor = x["manual"]["robustez"]
+    return front
+
+
+def _ok_viga(x, crit_delta):
+    w = x.get("viga")
+    return w is None or crit_delta is None or w["delta_H_pct"] <= crit_delta * 1.5
+
+
+def selecionar(itens, n_max, ja=(), assinatura=None, crit_delta=None):
+    """assinatura(x): o que o programa enxerga (alternativas iguais para ele não rodam duas vezes)."""
+    ok = [x for x in itens if x["manual"]["ok"] and x["alt"]["id"] not in ja and _ok_viga(x, crit_delta)]
+    if not ok:
+        ok = [x for x in itens if x["manual"]["ok"] and x["alt"]["id"] not in ja]
+    if not ok:
+        return []
+    assinatura = assinatura or (lambda x: (x["alt"]["n_linhas"], x["manual"]["custo"]["total"], x["manual"]["robustez"]))
+    escolhidos = {}
+    vistas = {assinatura(x) for x in itens if x["alt"]["id"] in ja}
+
+    def pega(x):
+        if not x or x["alt"]["id"] in escolhidos or len(escolhidos) >= n_max:
+            return
+        sig = assinatura(x)
+        if sig in vistas:
+            return
+        vistas.add(sig)
+        escolhidos[x["alt"]["id"]] = x
+
+    front = pareto(ok)
+    pega(front[0])
+    pega(front[-1])
+    for n in sorted({x["alt"]["n_linhas"] for x in ok}):
+        f_n = pareto([x for x in ok if x["alt"]["n_linhas"] == n])
+        if f_n:
+            pega(f_n[0])
+            pega(min(f_n, key=lambda x: x["manual"]["custo"]["total"] / x["manual"]["robustez"]))
+    resto = n_max - len(escolhidos)
+    if resto > 0 and len(front) > 2:
+        passo = max(len(front) / (resto + 1), 1)
+        for k in range(1, resto + 1):
+            pega(front[min(int(round(k * passo)), len(front) - 1)])
+    for x in sorted(ok, key=lambda x: x["manual"]["custo"]["total"]):
+        pega(x)
+    return list(escolhidos.values())
+
+
+def corrigir(item, motivos, perfil, par, razao_carga=None):
+    """Versões corrigidas de uma alternativa reprovada (para a rodada seguinte)."""
+    alt = item["alt"]
+    novas = []
+
+    def tenta(**mud):
+        a = {k: alt[k] for k in CHAVES_VARIAR}
+        a["fator_carga"] = alt.get("fator_carga", 1.0)
+        a.update(mud)
+        r = M.avaliar(perfil, a, par)
+        if r is not None:
+            a["id"] = ident(a)
+            a["origem"] = f"correção de {alt['id']} ({', '.join(motivos)})"
+            novas.append({"alt": a, "manual": r})
+
+    fc = alt.get("fator_carga", 1.0)
+    if any(m.startswith(("aço", "bulbo")) for m in motivos) and razao_carga:
+        fc = math.ceil(fc * razao_carga * 20) / 20
+    if any(m in motivos for m in ("FS", "deslocamento", "recalque")):
+        tenta(fator_carga=fc, folga_ficha=alt["folga_ficha"] + 1.5)
+        tenta(fator_carga=fc, folga_livre=alt["folga_livre"] + 2.0)
+        tenta(fator_carga=fc, folga_ficha=alt["folga_ficha"] + 1.0, folga_livre=alt["folga_livre"] + 1.0)
+    elif fc != alt.get("fator_carga", 1.0):
+        tenta(fator_carga=fc)
+    if any(m.startswith("bulbo") and "cortado" in m for m in motivos):
+        tenta(folga_livre=alt["folga_livre"] + 2.0)
+        tenta(folga_livre=alt["folga_livre"] + 3.0)
+    if ("momento" in motivos or "deslocamento" in motivos) and alt["n_linhas"] < 6:
+        tenta(fator_carga=fc, n_linhas=alt["n_linhas"] + 1, vao=alt["vao"] or 2.5)
+    return novas
+
+
+def ranking(linhas):
+    """linhas: dicts com custo, aprovado, margem_min. Devolve as três escolhas."""
+    ap = [x for x in linhas if x.get("aprovado")]
+    if not ap:
+        return {}
+    econ = min(ap, key=lambda x: x["custo"])
+    cons = max(ap, key=lambda x: (x["margem_min"] or 0, -x["custo"]))
+    c0, c1 = econ["custo"], max(x["custo"] for x in ap)
+    m0, m1 = min(x["margem_min"] or 0 for x in ap), max(x["margem_min"] or 0 for x in ap)
+
+    def nota(x):
+        dc = (x["custo"] - c0) / (c1 - c0) if c1 > c0 else 0
+        dm = (m1 - (x["margem_min"] or 0)) / (m1 - m0) if m1 > m0 else 0
+        return math.hypot(dc, dm)
+    return {"mais_economica": econ, "equilibrada": min(ap, key=nota), "mais_conservadora": cons}
+
+
+def gravar_csv(caminho, linhas, campos):
+    with open(caminho, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=campos, delimiter=";", extrasaction="ignore")
+        w.writeheader()
+        for x in linhas:
+            w.writerow({k: (f"{v:.3f}".replace(".", ",") if isinstance(v, float) else v) for k, v in x.items()})
+
+
+def linha_triagem(item):
+    a, r = item["alt"], item["manual"]
+    w = item.get("viga") or {}
+    d = {k: a.get(k) for k in CHAVES_VARIAR}
+    d.update({"id": a["id"], "fator_carga": a.get("fator_carga", 1.0), "ficha": r["D"], "Dmin": r["Dmin"],
+              "M_est": r["M_estaca"], "M_viga": w.get("M_max_estaca"), "u_max_mm": w.get("u_max_mm"),
+              "delta_H_pct": w.get("delta_H_pct"), "robustez": r["robustez"], "custo": r["custo"]["total"],
+              "alerta": "; ".join(r["motivos"]), "descricao": descrever(a, r)})
+    return d
+
+
+CAMPOS_TRIAGEM = ["id"] + CHAVES_VARIAR + ["fator_carga", "ficha", "Dmin", "M_est", "M_viga", "u_max_mm", "delta_H_pct",
+                                           "robustez", "custo", "alerta", "descricao"]

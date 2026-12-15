@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+resultados/
+projetos/
+windows/senha_plaxis.txt
+*.p2dx
+*.p2dxlog

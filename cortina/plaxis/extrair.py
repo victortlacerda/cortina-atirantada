@@ -1,0 +1,162 @@
+"""Extrai do PLAXIS 2D Output os resultados de um caso calculado e grava <pasta>/resultados.json.
+
+Por fase: deslocamentos, momento, cortante e normal da estaca (placa), força em cada tirante (âncora) e no
+bulbo, recalque da superfície atrás da cortina e deslocamento total máximo. Da fase Safety: FS = ΣMsf.
+[não testado] no PLAXIS real: nomes dos tipos de resultado de placa, âncora e embedded beam. Cada leitura tenta
+as grafias conhecidas, falha sozinha (o resto continua) e registra o que faltou. Placa por metro (kN·m/m);
+âncora com Lspacing: força por tirante (kN), como no tutorial 7 da Bentley.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+from .api import conectar, nome_de, opcional, tentar, valor
+
+
+def _lista(x):
+    x = valor(x)
+    if isinstance(x, str):   # elemento inativa na fase: o Output devolve texto, não números
+        raise ValueError(f"sem resultado numérico ({x[:40]!r})")
+    try:
+        return [float(valor(v)) for v in x]
+    except TypeError:
+        return [float(x)]
+
+
+class Extrator:
+    def __init__(self, g_i, g_o, log):
+        self.g_i, self.g_o, self.log = g_i, g_o, log
+        self.RT = g_o.ResultTypes
+
+    def tipo(self, grupo, *nomes):
+        G = tentar(self.log, f"grupo {grupo}", *[lambda n=n: getattr(self.RT, n) for n in
+                                                  (grupo if isinstance(grupo, tuple) else (grupo,))])
+        return tentar(self.log, f"{grupo}.{nomes[0]}", *[lambda n=n: getattr(G, n) for n in nomes])
+
+    def ler(self, obj, fase, tipo, loc="node"):
+        g = self.g_o
+        if obj is None:
+            return _lista(tentar(self.log, "getresults solo", lambda: g.getresults(fase, tipo, loc)))
+        return _lista(tentar(self.log, "getresults objeto", lambda: g.getresults(obj, fase, tipo, loc),
+                             lambda: g.getresults(obj, fase, tipo)))
+
+    def objetos(self, colecoes, base):
+        for col in colecoes:
+            try:
+                itens = list(getattr(self.g_o, col))
+            except Exception:  # noqa: BLE001
+                continue
+            achados = [it for it in itens if nome_de(it) == base or nome_de(it).startswith(base + "_")]
+            if achados:
+                return achados
+        return []
+
+    # ---------------------------------------------------------------- blocos
+    def parede_placa(self, fase, nome_placa):
+        objs = self.objetos(("Plates",), nome_placa)
+        if not objs:
+            raise RuntimeError(f"placa {nome_placa} não encontrada no Output")
+        dados = {k: [] for k in ("y", "ux", "uy", "M", "Q", "N")}
+        tipos = {"y": ("Y",), "ux": ("Ux",), "uy": ("Uy",), "M": ("M2D", "M"), "Q": ("Q2D", "Q"),
+                 "N": ("Nx2D", "N2D", "N")}
+        for o in objs:
+            cols = {k: self.ler(o, fase, self.tipo("Plate", *v)) for k, v in tipos.items()}
+            for k in dados:
+                dados[k] += cols[k]
+        return _ordenar(dados, "y")
+
+    def parede_nos(self, fase, x0, ymin):
+        X = self.ler(None, fase, self.tipo("Soil", "X"))
+        Y = self.ler(None, fase, self.tipo("Soil", "Y"))
+        UX = self.ler(None, fase, self.tipo("Soil", "Ux"))
+        UY = self.ler(None, fase, self.tipo("Soil", "Uy"))
+        d = {"y": [], "ux": [], "uy": []}
+        for x, y, ux, uy in zip(X, Y, UX, UY):
+            if abs(x - x0) < 1e-3 and y >= ymin - 1e-6:
+                d["y"].append(y); d["ux"].append(ux); d["uy"].append(uy)
+        return _ordenar(d, "y")
+
+    def superficie(self, fase, x0, ytopo):
+        X = self.ler(None, fase, self.tipo("Soil", "X"))
+        Y = self.ler(None, fase, self.tipo("Soil", "Y"))
+        UY = self.ler(None, fase, self.tipo("Soil", "Uy"))
+        UT = self.ler(None, fase, self.tipo("Soil", "Utot"))
+        d = {"x": [], "uy": []}
+        for x, y, uy in zip(X, Y, UY):
+            if abs(y - ytopo) < 1e-3 and x >= x0 - 1e-6:
+                d["x"].append(x); d["uy"].append(uy)
+        return _ordenar(d, "x"), max(abs(u) for u in UT) if UT else None
+
+    def forca_ancora(self, fase, nome):
+        objs = self.objetos(("NodeToNodeAnchors", "Anchors"), nome)
+        if not objs:
+            raise RuntimeError(f"âncora {nome} não encontrada")
+        v = self.ler(objs[0], fase, self.tipo(("NodeToNodeAnchor", "Anchor"), "AnchorForce2D", "N", "AnchorForce"))
+        return max(v, key=abs)
+
+    def forca_bulbo(self, fase, nome):
+        objs = self.objetos(("EmbeddedBeams", "EmbeddedBeamRows"), nome)
+        if not objs:
+            raise RuntimeError(f"bulbo {nome} não encontrado")
+        v = self.ler(objs[0], fase, self.tipo(("EmbeddedBeam", "EmbeddedBeamRow"), "N2D", "N", "Nx2D"))
+        return max(v, key=abs)
+
+
+def _ordenar(d, chave):
+    idx = sorted(range(len(d[chave])), key=lambda i: d[chave][i])
+    return {k: [v[i] for i in idx] for k, v in d.items()}
+
+
+def extrair_caso(s_i, g_i, senha, pasta, host="localhost"):
+    info = json.load(open(os.path.join(pasta, "modelo_info.json"), encoding="utf-8"))
+    caso, nomes, log = info["caso"], info["nomes"], []
+    saida = {"id": info["id"], "caso": caso, "FS": info.get("FS"), "fases": [], "faltou": []}
+    tentar(log, "abrir projeto", lambda: s_i.open(info["projeto"]))
+    g_i.gotostages()
+    fases_in = list(g_i.Phases)
+    # FS lido de novo do Input
+    for f in fases_in:
+        if str(valor(f.Identification)).split(" [")[0].strip().endswith("safety"):
+            fs = opcional(log, "SumMsf", lambda f=f: float(valor(f.Reached.SumMsf)))
+            if fs:
+                saida["FS"] = fs
+    # abre o Output na última fase CALCULADA (CalculationResult = 1); a Safety pode ter falhado
+    calc = [f for f in fases_in[1:] if str(valor(getattr(f, "CalculationResult", ""))) in ("1", "OK", "True")]
+    if not calc:
+        raise RuntimeError("nenhuma fase calculada neste projeto: rode o cálculo de novo")
+    porta = int(valor(tentar(log, "abrir Output", lambda: g_i.view(calc[-1]))))
+    s_o, g_o = conectar(porta, senha, host)
+    ex = Extrator(g_i, g_o, log)
+    par = caso["parede"]
+    for f in g_o.Phases:
+        # o Output devolve "F07_safety [Phase_7]": tira o sufixo antes de comparar
+        ident = str(valor(f.Identification)).split(" [")[0].strip()
+        if ident.lower().startswith("initial") or ident.endswith("safety"):
+            continue
+        reg = {"nome": ident, "tirantes": {}, "bulbos": {}}
+
+        def bloco(rotulo, fn):
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                saida["faltou"].append(f"{ident} | {rotulo}: {str(e)[:200]}")
+                return None
+        reg["parede"] = bloco("placa", lambda: ex.parede_placa(f, nomes["placa"]))
+        sup = bloco("superfície", lambda: ex.superficie(f, par["x"] + par.get("largura", 0.0), caso["contorno"][3]))
+        if sup:
+            reg["superficie"], reg["utot_max"] = sup
+        for t, n in nomes.get("tirantes", {}).items():
+            v = bloco(f"âncora {t}", lambda n=n: ex.forca_ancora(f, n["ancora"]))
+            if v is not None:
+                reg["tirantes"][t] = v
+            v = bloco(f"bulbo {t}", lambda n=n: ex.forca_bulbo(f, n["bulbo"]))
+            if v is not None:
+                reg["bulbos"][t] = v
+        saida["fases"].append(reg)
+    saida["log_api"] = log
+    with open(os.path.join(pasta, "resultados.json"), "w", encoding="utf-8") as fh:
+        json.dump(saida, fh, ensure_ascii=False, indent=1)
+    return saida
+
+

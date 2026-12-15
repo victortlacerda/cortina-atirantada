@@ -1,0 +1,80 @@
+# Histórico
+
+Tudo o que foi feito e testado, do mais antigo ao mais recente. "Testado" quer dizer rodado de verdade;
+"falso" quer dizer com PLAXIS/Slide simulados (só confere o fluxo, os números não valem).
+
+## Antes deste repositório
+
+### plaxis2d-automacao e slide2-automacao
+- Repositórios-base de automação. No PLAXIS 2D 2024.2 (plxscripting, servidor de scripts na porta 10000)
+  ficaram **validados**: solo, malha, fases e cálculo de Safety. No Slide 6.0, o cálculo em lote pelo
+  `aslidew.exe` (módulo 04) foi **testado no Slide real**.
+
+### cortina-plaxis2d (preliminar de 14/12/2026)
+- Cortina de estacões atirantada no PLAXIS 2D 2024.2: casos `cortina_matheus` (2 linhas, MC e HS) e
+  `cortina_validacao` (cópia do modelo original do Slide, FS 1,51), extração, interpretação, relatório HTML
+  e memória de cálculo (PDF LaTeX, HTML, Word).
+- Parâmetros provisórios em PREMISSAS.md.
+- **[não testado] no PLAXIS real**: estruturas (placa, interfaces, tirantes, bulbos, carga distribuída), HS e
+  protensão. O código tenta várias grafias da API e registra qual funcionou (`modelo_info.json`).
+- Teste com plxscripting falso: fluxo completo OK.
+
+### cortina-plaxis2d: otimização (15/12/2026)
+- Triagem manual de todas as combinações de tirantes, escolha de 15 por rodada, 2 rodadas, só MC, 1 a 5
+  linhas; extração, verificação, correção das reprovadas; ranking mais econômica / equilibrada /
+  mais conservadora; custo item por item (preços provisórios); memória da otimização.
+- Pode interromper e continuar. `RODAR_TUDO.bat`. Teste com PLAXIS falso OK.
+
+### cortina-slide2 (14/12/2026)
+- Mesmo conjunto de casos no Slide 6.0, busca circular e não circular (Path Search + Optimize Surfaces),
+  estaca como Micro Pile ou região de concreto ("espelho"), tirantes com bulbo.
+- Formato dos suportes mapeado com amostras salvas pelo próprio Slide 6.0 (`docs/amostras_slide/`).
+- **Testado no Slide real**: modelo `cortina_validacao_espelho` (não circular) abriu e calculou sem erro.
+  FS: Spencer 1,713, GLE 1,722, Bishop 1,482, Janbu 1,501.
+- Corrigido: a linha de foco da busca circular (as superfícies não passavam pela cortina).
+- Conferido na interface: o Slide 6.0 **não tem Sarma nem Cuckoo Search**; rodam os 9 métodos que ele tem.
+- Classificação de superfícies globais (passam abaixo da ficha) e locais; Spencer/GLE governam.
+- Sensibilidade (passiva última, sem tirantes). Leitor do `.s01` testado contra um `.s01` real.
+- PDF pelo Edge sem cabeça quando o PC não tem LaTeX (este PC não tem).
+
+## Este repositório: generalização (15/12/2026)
+
+Pedido: esquecer os casos específicos e transformar os dois procedimentos em dois programas abertos por .bat,
+com todas as entradas informadas pelo usuário e explicadas, tudo o que for adotado/calculado mostrado passo a
+passo, várias alternativas de layout, FS e deslocamento sempre, memória sempre.
+
+Feito:
+- `cortina/entrada.py`: 15 grupos de entrada com explicação de cada campo; N camadas horizontais genéricas
+  (tipo, espessura, γ, c', φ', NSPT, E, ν); E por Teixeira & Godoy quando em branco; k_h por Schmitt;
+  NBR 6118 (Ecs), NBR 5629 (T_adm do aço); q_s por Ortigão, Falconi, Costa Nunes (com pressão de injeção),
+  "mínimo" ou valor numérico.
+- Empuxo de Rankine com coesão e água, diagrama aparente, áreas de influência, ficha por apoio livre com
+  FS do passivo, trecho livre pela cunha ativa + folga, bulbo por π·D·L·q_s/FS.
+- **Viga de coroamento** (pedido do Victor): "sem viga", "com viga" ou "comparar com e sem". Com viga, a
+  1ª linha pode ficar na própria viga (z = h/2, sem longarina) e a viga entra no custo; sem viga, a 1ª linha
+  precisa estar a pelo menos `z1_min_sem_viga` do topo. "Comparar" gera as duas famílias e a memória traz a
+  tabela comparativa.
+- Deslocamento de **toda** alternativa por viga sobre apoio elástico-plástico (Winkler, elementos finitos):
+  usado na triagem e no Slide (que não dá deslocamento); no PLAXIS vem do próprio PLAXIS.
+- Triagem → Pareto custo × robustez → rodadas no programa → verificação → correção → ranking.
+- PLAXIS: modelo genérico com N camadas, fases de escavação camada a camada, tirantes, Safety; extração.
+- Slide: `.slim` genérico (camadas, NA, estaca, tirantes ativos/passivos, foco), cálculo pelo `aslidew.exe`,
+  leitura do `.s01`, variante pessimista primeiro, bulbo cortado pela superfície identificado.
+- Memória de cálculo nova (dados informados, adotados, tensões, triagem, alternativas com FS e δ, passo a
+  passo das 3 escolhidas, limitações) em HTML, PDF (LaTeX ou Edge) e Word.
+- Interface HTML local (sem dependências): formulário com explicações, tabelas de camadas e sondagem,
+  croqui de corte e vista frontal ao vivo, painel de valores calculados, rodar e acompanhar, tabela de
+  resultados. Modo terminal e linha de comando.
+
+Testado (15/12/2026, Python 3.12.10 do Windows):
+- Triagem do exemplo genérico: 4992 combinações, 1754 fecham à mão em ~0,5 s; deslocamentos ~10–40 s;
+  memória HTML/PDF (Edge)/DOCX em ~42 s. **OK** (exemplo em `docs/exemplo_memoria/`).
+- `testes/teste_plaxis_falso.py`: fluxo completo com plxscripting falso, 2 rodadas, a 1ª reprovada pelo
+  bulbo e corrigida na 2ª, memória gerada. **OK (falso)**.
+- `testes/teste_slide_falso.py`: fluxo completo com aslidew falso, com e sem viga; todas reprovadas porque
+  o falso devolve uma superfície fixa (esperado); memória gerada. **OK (falso)**.
+- Interface HTML: página, croquis e painel de derivados sem erro no console; "Só triagem" roda e mostra a
+  tabela com FS, δ, fonte do δ e custo. Servidores do PLAXIS (8765) e do Slide (8766) sobem. **OK**.
+- Python do usuário importa `plxscripting` acrescentando o site-packages da distribuição do PLAXIS. **OK**.
+
+Ainda **não** rodado: o programa novo no PLAXIS real e no Slide real (ver ROADMAP).

@@ -1,0 +1,254 @@
+"""Fluxo completo de um projeto, igual para o PLAXIS e para o Slide:
+
+    entradas → valores adotados → triagem manual de todas as alternativas → deslocamento por viga sobre
+    apoio elástico → seleção (Pareto custo × robustez) → programa de cálculo (PLAXIS ou Slide) nas escolhidas
+    → verificação → correção das reprovadas (rodada seguinte) → ranking → croquis → memória de cálculo.
+
+O "motor" (cortina/plaxis/motor.py ou cortina/slide/motor.py) só monta, calcula e lê um caso. Tudo o mais fica
+aqui. Pode ser interrompido: ao rodar de novo, o que já foi calculado é lido do disco.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+from . import alternativas as A
+from . import croquis as CR
+from . import entrada as E
+from . import memoria as MEM
+from .perfil import Perfil
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def pasta_projeto(p, programa):
+    nome = re.sub(r"[^\w\-]+", "_", p.get("nome") or "projeto", flags=re.UNICODE).strip("_") or "projeto"
+    return RAIZ / "resultados" / f"{nome}_{programa}"
+
+
+def gravar_json(caminho, dados):
+    Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+
+def ler_json(caminho, padrao=None):
+    try:
+        return json.loads(Path(caminho).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return padrao
+
+
+def verificar(res, item, p, par):
+    """Critérios comuns sobre o resultado normalizado de um motor. Usa o deslocamento do programa quando
+    ele existir (PLAXIS) e o da viga sobre apoio elástico quando não (Slide)."""
+    w = item.get("viga") or {}
+    v = {"FS": res.get("FS"), "motivos": list(res.get("motivos") or []), "avisos": list(res.get("avisos") or [])}
+    v["delta_fonte"] = "programa" if res.get("delta_H_pct") is not None else "viga sobre apoio elástico"
+    v["delta_H_pct"] = res.get("delta_H_pct") if res.get("delta_H_pct") is not None else w.get("delta_H_pct")
+    v["u_max_mm"] = res.get("u_max_mm") if res.get("u_max_mm") is not None else w.get("u_max_mm")
+    v["M_max"] = res.get("M_max") if res.get("M_max") is not None else w.get("M_max_estaca")
+    v["M_fonte"] = "programa" if res.get("M_max") is not None else "viga sobre apoio elástico"
+    v["recalque_mm"] = res.get("recalque_mm")
+    v["tirantes"] = res.get("tirantes") or []
+    if v["FS"] is None:
+        v["motivos"].append("sem FS")
+    elif v["FS"] < p["FS_min"]:
+        v["motivos"].append("FS")
+    if v["delta_H_pct"] is not None and v["delta_H_pct"] > p["delta_H_max_pct"]:
+        v["motivos"].append("deslocamento")
+    if v["recalque_mm"] is not None and v["recalque_mm"] > p["recalque_max_mm"]:
+        v["motivos"].append("recalque")
+    if par.get("M_Rd_estaca") and v["M_max"] and v["M_max"] > par["M_Rd_estaca"]:
+        v["motivos"].append("momento")
+    razoes = []
+    for t in v["tirantes"]:
+        if t.get("T_max") is None:
+            continue
+        if t.get("T_manual"):
+            razoes.append(t["T_max"] / t["T_manual"])
+        if t["T_max"] > t["T_adm_aco"] * 1.0001:
+            v["motivos"].append(f"aço {t['nome']}")
+        if t["T_max"] > t["T_adm_bulbo"] * 1.0001:
+            v["motivos"].append(f"bulbo {t['nome']}")
+    v["razao_carga"] = max(razoes) if razoes else None
+    v["aprovado"] = not v["motivos"]
+    m = []
+    if v["FS"]:
+        m.append(v["FS"] / p["FS_min"])
+    if res.get("FS_pess"):
+        m.append(res["FS_pess"] / p["FS_min"])
+    if v["delta_H_pct"]:
+        m.append(p["delta_H_max_pct"] / v["delta_H_pct"])
+    for t in v["tirantes"]:
+        if t.get("T_max"):
+            m.append(min(t["T_adm_aco"], t["T_adm_bulbo"]) / t["T_max"])
+    if v["M_max"] and par.get("M_Rd_estaca"):
+        m.append(par["M_Rd_estaca"] / v["M_max"])
+    v["margem_min"] = round(min(m), 3) if m else None
+    return v
+
+
+def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
+    """Roda o projeto inteiro. motor = None (ou so_triagem) faz só a parte manual. Devolve o resumo."""
+    t0 = time.time()
+    programa = motor.nome if motor else projeto.get("programa", "plaxis")
+    p, erros = E.normalizar(projeto)
+    if erros:
+        raise ValueError("Entradas com problema:\n- " + "\n- ".join(erros))
+    pasta = pasta_projeto(p, programa)
+    (pasta / "casos").mkdir(parents=True, exist_ok=True)
+    E.gravar(p, pasta / "projeto.json")
+    adot, der = E.derivados(p)
+    par = E.parametros(p)
+    perfil = Perfil(p)
+    kh = [c["kh"] for c in der["camadas"]]
+
+    def etapa(txt):
+        log(f"\n=== {txt}")
+        if progresso:
+            progresso(txt)
+
+    etapa("1. Triagem manual de todas as combinações")
+    itens, total = A.triagem(perfil, E.grade(p), par, log)
+    if not itens:
+        raise ValueError("Nenhuma alternativa fecha no cálculo manual. Aumente as listas (linhas, vãos, espaçamentos), "
+                         "o bulbo máximo ou a ficha máxima, e confira os parâmetros do solo.")
+    etapa("2. Deslocamento por viga sobre apoio elástico")
+    A.deslocamento(itens, perfil, par, kh, log)
+    for x in itens:
+        x["descricao"] = A.descrever(x["alt"], x["manual"])
+    A.gravar_csv(pasta / "triagem.csv", [A.linha_triagem(x) for x in itens], A.CAMPOS_TRIAGEM)
+    log(f"Tabela da triagem: {pasta / 'triagem.csv'}")
+
+    analisadas = []      # [{id, id_alt, rodada, variante, res, v, custo}]
+    por_id = {x["alt"]["id"]: x for x in itens}
+    if motor and not so_triagem:
+        etapa(f"3. {motor.rotulo}: alternativas escolhidas")
+        hist = ler_json(pasta / "analisadas.json", [])
+        feitos = {h["id"]: h for h in hist}
+        analisadas = list(hist)
+        motor.abrir(p, log)
+        try:
+            fila = A.selecionar(itens, p["n_software"], assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
+            vistos = set()
+            for rodada in range(1, p["rodadas"] + 1):
+                if not fila:
+                    break
+                log(f"\n--- Rodada {rodada}: {len(fila)} alternativa(s)")
+                proximas = []
+                for k, item in enumerate(fila, 1):
+                    por_id[item["alt"]["id"]] = item
+                    vistos.add(item["alt"]["id"])
+                    log(f"[{k}/{len(fila)}] {item['alt']['id']}: {item['descricao']}")
+                    if progresso:
+                        progresso(f"rodada {rodada}: {k}/{len(fila)} ({item['alt']['id']})")
+                    for res in motor.rodar(item, p, der, pasta / "casos", log):
+                        if res is None:
+                            continue
+                        v = verificar(res, item, p, par)
+                        txt_d = f"{v['delta_H_pct']:.3f}%".replace(".", ",") if v["delta_H_pct"] is not None else "—"
+                        log(f"    {res['id']}: FS = {v['FS'] if v['FS'] is None else round(v['FS'], 3)} | δ/H = {txt_d} "
+                            f"({v['delta_fonte']}) | {'APROVADA' if v['aprovado'] else 'reprovada: ' + ', '.join(v['motivos'])}")
+                        reg = {"id": res["id"], "id_alt": item["alt"]["id"], "rodada": rodada,
+                               "variante": res.get("variante", ""), "principal": res.get("principal", True),
+                               "res": res, "v": v, "custo": item["manual"]["custo"]["total"]}
+                        if res["id"] in feitos:
+                            analisadas = [h for h in analisadas if h["id"] != res["id"]]
+                        analisadas.append(reg)
+                        feitos[res["id"]] = reg
+                        gravar_json(pasta / "analisadas.json", analisadas)
+                        if not v["aprovado"] and res.get("principal", True):
+                            proximas += A.corrigir(item, v["motivos"], perfil, par, v.get("razao_carga"))
+                ja = vistos | {h["id_alt"] for h in analisadas}
+                proximas = [x for x in {x["alt"]["id"]: x for x in proximas}.values() if x["alt"]["id"] not in ja]
+                if proximas:
+                    A.deslocamento(proximas, perfil, par, kh, log=lambda *_: None)
+                    for x in proximas:
+                        x["descricao"] = A.descrever(x["alt"], x["manual"])
+                        por_id[x["alt"]["id"]] = x
+                proximas.sort(key=lambda x: x["manual"]["custo"]["total"])
+                fila = proximas[:p["n_software"]]
+                if len(fila) < p["n_software"]:
+                    fila += A.selecionar(itens, p["n_software"] - len(fila), ja=ja | {x["alt"]["id"] for x in fila},
+                                         assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
+        finally:
+            motor.fechar()
+    # ranking: no programa (principal) ou, sem programa, pela triagem com a viga
+    if analisadas:
+        linhas = [{"id_alt": h["id_alt"], "custo": h["custo"], "aprovado": h["v"]["aprovado"],
+                   "margem_min": h["v"]["margem_min"]} for h in analisadas if h.get("principal", True)]
+        # as variantes não principais (HS no PLAXIS, q_s pessimista no Slide) são informativas: entram na margem
+    else:
+        linhas = []
+        for x in itens:
+            w = x.get("viga") or {}
+            ok = x["manual"]["ok"] and w and w["delta_H_pct"] <= p["delta_H_max_pct"]
+            m = min(x["manual"]["robustez"], p["delta_H_max_pct"] / w["delta_H_pct"] if w.get("delta_H_pct") else 2.0)
+            linhas.append({"id_alt": x["alt"]["id"], "custo": x["manual"]["custo"]["total"], "aprovado": bool(ok),
+                           "margem_min": round(m, 3)})
+    esc = {k: v["id_alt"] for k, v in A.ranking(linhas).items()}
+    if not esc:
+        log("\nNenhuma alternativa aprovada: veja os motivos na memória e amplie as listas de alternativas.")
+    etapa("4. Croquis e gráficos")
+    figs = desenhar(p, esc, por_id, analisadas, pasta, log)
+    etapa("5. Memória de cálculo")
+    arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem or not motor, log)
+    resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
+    gravar_json(pasta / "resumo.json", resumo)
+    log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")
+    return resumo
+
+
+def desenhar(p, esc, por_id, analisadas, pasta, log):
+    figs = {}
+    pf = pasta / "figuras"
+    for chave, ida in esc.items():
+        item = por_id.get(ida)
+        if not item:
+            continue
+        try:
+            d = CR.dados_de_alternativa(p, item, item["descricao"])
+            figs[chave] = CR.desenhar_todos(d, pf, prefixo=chave)
+            curvas = []
+            w = item.get("viga")
+            if w:
+                curvas.append(("viga sobre apoio elástico", w["z"], w["u_mm"], w["M"]))
+            for h in analisadas:
+                c = h["res"].get("curva")
+                if h["id_alt"] == ida and c:
+                    curvas.append((f"{h['variante'] or 'programa'}", c["z"], c["u_mm"], c.get("M")))
+            arq = CR.grafico_viga(curvas, item["manual"]["H"], [li["z"] for li in item["manual"]["linhas"]],
+                                  pf / f"{chave}_deslocamento_momento.png", "Deslocamento e momento na estaca")
+            figs[chave].append((arq, "Deslocamento horizontal e momento fletor ao longo da estaca."))
+        except Exception as e:  # noqa: BLE001
+            log(f"  croqui de {chave} falhou: {type(e).__name__}: {e}")
+    return figs
+
+
+def montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, dt):
+    def rel(x):
+        try:
+            return str(Path(x).relative_to(RAIZ)).replace("\\", "/")
+        except (ValueError, TypeError):
+            return None
+    tab = []
+    for h in analisadas:
+        it = por_id.get(h["id_alt"]) or {}
+        tab.append({"id": h["id"], "id_alt": h["id_alt"], "variante": h.get("variante"), "rodada": h["rodada"],
+                    "descricao": it.get("descricao", ""), "custo": h["custo"], "FS": h["v"]["FS"],
+                    "delta_H_pct": h["v"]["delta_H_pct"], "u_max_mm": h["v"]["u_max_mm"],
+                    "delta_fonte": h["v"]["delta_fonte"], "M_max": h["v"]["M_max"],
+                    "aprovado": h["v"]["aprovado"], "motivos": h["v"]["motivos"]})
+    if not analisadas:   # só triagem: as 30 mais baratas com a estimativa da viga
+        for x in sorted(itens, key=lambda x: x["manual"]["custo"]["total"])[:30]:
+            w = x.get("viga") or {}
+            tab.append({"id": x["alt"]["id"], "id_alt": x["alt"]["id"], "variante": "triagem", "rodada": 0,
+                        "descricao": x["descricao"], "custo": x["manual"]["custo"]["total"], "FS": None,
+                        "delta_H_pct": w.get("delta_H_pct"), "u_max_mm": w.get("u_max_mm"),
+                        "delta_fonte": "viga sobre apoio elástico", "M_max": w.get("M_max_estaca"),
+                        "aprovado": None, "motivos": x["manual"]["motivos"]})
+    return {"programa": programa, "nome": p["nome"], "pasta": rel(pasta), "combinacoes": total, "fecham": len(itens),
+            "analisadas": tab, "escolhas": {k: {"id": v, "descricao": (por_id.get(v) or {}).get("descricao", "")}
+                                            for k, v in esc.items()},
+            "arquivos": {k: rel(v) for k, v in arqs.items() if v}, "segundos": round(dt)}
