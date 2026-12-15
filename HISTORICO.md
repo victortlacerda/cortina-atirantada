@@ -145,3 +145,9 @@ Feito:
   execução anterior são recalculadas à mão ao retomar (antes ficavam de fora da memória).
 - Referências (NBR 5629, NBR 6118, Hachich et al., Ortigão, Rankine, Schmitt, manuais do PLAXIS e do Slide):
   conferir as edições antes de emitir.
+
+## Fellenius e Bishop só na busca circular (15/12/2026)
+Victor perguntou se o app usava métodos só de círculo em superfície não circular. O FS que governa já era só
+Spencer/GLE (válidos nos dois tipos), mas a tabela e o gráfico de FS por método mostravam Fellenius e Bishop
+simplificado também na busca não circular (no teste real: Fellenius 0,85 e Bishop 0,03, sem sentido). Agora
+esses dois só aparecem na busca circular (`SO_CIRCULAR` em `slide/motor.py`).

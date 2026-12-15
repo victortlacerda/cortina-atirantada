@@ -281,7 +281,8 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
                      "sobre o modelo", "Slide, resultado lido do .s01 e desenhado pelo programa"))
     # FS por método
     linhas = [(f"{m['nome']} ({'circ.' if busca == 'circular' else 'não circ.'})", m["FS"], m["classe"])
-              for busca, b in (res.get("buscas") or {}).items() for m in (b.get("metodos") or {}).values()]
+              for busca, b in (res.get("buscas") or {}).items() for chave, m in (b.get("metodos") or {}).items()
+              if busca == "circular" or chave not in ("ordinary/fellenius", "bishop simplified")]
     if linhas:
         linhas.sort(key=lambda t: t[1])
         fig, ax = plt.subplots(figsize=(8, 0.28 * len(linhas) + 1))

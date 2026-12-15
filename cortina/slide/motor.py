@@ -24,6 +24,18 @@ NOMES = {"ordinary/fellenius": "Fellenius", "bishop simplified": "Bishop simplif
          "corp of eng#1": "Corps #1", "corp of eng#2": "Corps #2", "corps of engineers #1": "Corps #1",
          "corps of engineers #2": "Corps #2", "lowe-karafiath": "Lowe-Karafiath",
          "gle/morgenstern-price": "GLE / Morgenstern-Price"}
+# Fellenius e Bishop simplificado só equilibram momentos em torno do centro de um círculo: o Slide até
+# calcula os dois numa superfície não circular (com um centro arbitrário), mas o resultado não vale.
+SO_CIRCULAR = {"ordinary/fellenius", "bishop simplified"}
+
+
+def metodos_validos(busca, metodos):
+    """Tira da busca não circular os métodos que só valem para superfície circular."""
+    if busca == "circular":
+        return dict(metodos)
+    return {k: v for k, v in metodos.items() if k not in SO_CIRCULAR}
+
+
 CAMPOS_BOLT = ("x1", "y1", "x2", "y2", "exists", "xi", "yi", "F", "Fx", "Fy", "F1", "F2", "F3")
 
 
@@ -135,7 +147,7 @@ def rodar_caso(caso, aslide, timeout, pasta):
                 reg.aviso(f"{busca}: nenhuma superfície válida em {sem_validas}")
             metodos = {}
             for m, v in res["minimos"].items():
-                if v["fs"] <= 0:
+                if v["fs"] <= 0 or (busca != "circular" and m in SO_CIRCULAR):
                     continue
                 metodos[m] = {"nome": NOMES.get(m, m), "FS": v["fs"], **analisar_metodo(caso, m, res)}
             out["buscas"][busca] = {"segundos": round(dt, 1), "metodos": metodos}
@@ -164,7 +176,8 @@ class MotorSlide:
     nome = "slide"
     rotulo = "Slide"
     descricao_metodo = ("equilíbrio limite (Spencer e GLE/Morgenstern-Price governam; Bishop, Janbu e os demais como "
-                        "informação), busca circular (Grid Search + linha de foco) e não circular (Path Search + "
+                        "informação; Fellenius e Bishop simplificado só na busca circular, porque só valem para "
+                        "círculo), busca circular (Grid Search + linha de foco) e não circular (Path Search + "
                         "Optimize); tirantes como Grouted Tieback e estaca como Micro Pile ou região de concreto. "
                         "O Slide não calcula deslocamento: o deslocamento mostrado é o da viga sobre apoio elástico.")
     limitacoes = ["Slide: o equilíbrio limite não usa rigidez nem etapas construtivas e não enxerga a protensão.",
@@ -249,7 +262,8 @@ class MotorSlide:
                     n["avisos"].append("estaca com 100% da resistência ao cisalhamento mobilizada")
                 n["linhas_memoria"] = [["Superfície que governa", n["governa"], "", g["dados"]["motivo"]]]
                 for busca, b in out["buscas"].items():
-                    fs = {NOMES.get(m, m): v["FS"] for m, v in b["metodos"].items() if v["classe"] == "global"}
+                    fs = {NOMES.get(m, m): v["FS"] for m, v in metodos_validos(busca, b["metodos"]).items()
+                          if v["classe"] == "global"}
                     if fs:
                         n["linhas_memoria"].append([f"FS por método, busca {busca.replace('_', ' ')}",
                                                     "; ".join(f"{k} {br(v, 3)}" for k, v in sorted(fs.items(), key=lambda x: x[1])),
