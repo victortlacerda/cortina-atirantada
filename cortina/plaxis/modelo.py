@@ -70,6 +70,7 @@ def montar_caso(p, item, derivados, modelo_solo, ident):
     return {"id": ident, "descricao": item.get("descricao", ""), "modelo_solo": modelo_solo, "contorno": cont,
             "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "escavacao": unidas, "tirantes": tir, "H": H,
             "parede": {"x": 0.0, "topo": 0.0, "ponta": -(H + r["D"])},
+            "mola_topo": (derivados.get("k_viga") or None) if alt.get("viga_topo") else None,
             "placa": {"EA": derivados["EA_parede"], "EI": derivados["EI_parede"], "w": derivados["w_parede"], "nu": 0.2},
             "HS": {"fator_Eoed": p["hs_fator_Eoed"], "fator_Eur": p["hs_fator_Eur"], "m": p["hs_m"],
                    "pref": p["hs_pref"], "nu_ur": p["hs_nu_ur"]}}
@@ -226,6 +227,28 @@ class CortinaPlaxis:
         self.nomes["placa"] = nome_de(self.placa)
         self.nomes["interfaces"] = [nome_de(i) for i in self.interfaces]
 
+        # viga de coroamento como apoio no topo: âncora de ponta fixa horizontal com EA/(Lspacing·Leq) = k
+        self.mola_topo = None
+        k = caso.get("mola_topo")
+        if k:
+            def _mola():
+                mm = g.anchormat()
+                definir(log, mm, "Identification", "Viga_topo")
+                opcional(log, "MaterialType viga topo", lambda: definir(log, mm, "MaterialType", "Elastic", ("Elasticity",)))
+                definir(log, mm, "EA", float(k))
+                definir(log, mm, "Lspacing", 1.0, ("LSpacing",))
+                fa = achar(tentar(log, "fixed-end anchor", lambda: g.fixedendanchor((0.0, 0.0)),
+                                  lambda: g.fixedendanchor(0.0, 0.0)), "Anchor")
+                opcional(log, "direção x", lambda: definir(log, fa, "Direction_x", 1.0, ("Directionx",)))
+                opcional(log, "direção y", lambda: definir(log, fa, "Direction_y", 0.0, ("Directiony",)))
+                opcional(log, "comprimento equivalente", lambda: definir(log, fa, "EquivalentLength", 1.0,
+                                                                         ("Equivalent_length", "Lequivalent")))
+                tentar(log, "material viga topo", lambda: fa.setproperties("Material", mm),
+                       lambda: setattr(fa, "Material", mm))
+                return fa
+            self.mola_topo = opcional(log, f"viga de coroamento como mola no topo (k = {k:.0f} kN/m/m) [não testado]", _mola)
+            self.nomes["mola_topo"] = nome_de(self.mola_topo) if self.mola_topo is not None else None
+
         self.tirantes = {}
         for t in caso["tirantes"]:
             p0, p1, p2 = pontos_tirante(t)
@@ -293,6 +316,8 @@ class CortinaPlaxis:
 
         f = nova(fi, "F01_cortina_sobrecarga")
         ativar(log, g, self.placa, f, "placa")
+        if self.mola_topo is not None:      # a viga é concretada antes de escavar
+            ativar(log, g, self.mola_topo, f, "viga de coroamento (mola no topo)")
         for i in self.interfaces:
             opcional(log, "ativar interface", lambda i=i: ativar(log, g, i, f))
         if self.carga is not None:

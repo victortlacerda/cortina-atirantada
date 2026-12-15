@@ -39,6 +39,7 @@ class Input:
         self.InitialPhase.Identification = "Initial phase"
         self.Phases = [self.InitialPhase]
         self.Soils, self.Plates, self.Interfaces, self.NodeToNodeAnchors = [], [], [], []
+        self.FixedEndAnchors = []
         self.EmbeddedBeams, self.LineLoads, self.mats = [], [], []
         self.Water = Obj("Water", GlobalWaterLevel={})
         self.ativos = {}
@@ -81,6 +82,10 @@ class Input:
     def neginterface(self, a, b): return self._linha(self.Interfaces, "NegativeInterface", a, b)
     def n2nanchor(self, a, b): return self._linha(self.NodeToNodeAnchors, "NodeToNodeAnchor", a, b,
                                                   AdjustPrestress={}, PrestressForce={})
+    def fixedendanchor(self, a):
+        o = Obj(self._novo("FixedEndAnchor"), a=a)
+        self.FixedEndAnchors.append(o)
+        return [Obj(self._novo("Point")), o]
     def embeddedbeam(self, a, b): return self._linha(self.EmbeddedBeams, "EmbeddedBeam", a, b)
     def lineload(self, a, b): return self._linha(self.LineLoads, "LineLoad", a, b)
 

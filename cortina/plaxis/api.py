@@ -72,7 +72,7 @@ def achar(res, chave):
     raise ErroPlaxis(f"nenhum objeto com '{chave}' em {[nome_de(i) for i in itens]}")
 
 
-COLECOES = ("Soils", "Plates", "Interfaces", "NodeToNodeAnchors", "EmbeddedBeams", "EmbeddedBeamRows",
+COLECOES = ("Soils", "Plates", "Interfaces", "NodeToNodeAnchors", "FixedEndAnchors", "EmbeddedBeams", "EmbeddedBeamRows",
             "LineLoads", "Lineloads")
 
 

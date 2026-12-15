@@ -238,6 +238,18 @@ function corteSVG(p, ex) {
   if (ex.comViga) {
     const b = num(p.b_viga, 0.8), h = num(p.h_viga, 0.8);
     s += `<rect x="${X(-b / 2)}" y="${Y(0)}" width="${b * sc}" height="${h * sc}" fill="#d9d9d9" stroke="${corE === REALCE ? REALCE : "#555"}" stroke-width="1.2"/>`;
+    const ap = p.viga_apoio || "";
+    if (ap.startsWith("apoio fixo") || ap.startsWith("mola")) {
+      // símbolo do apoio horizontal no topo, do lado escavado
+      const xa = X(-b / 2), ya = Y(h / 2);
+      if (ap.startsWith("mola")) {
+        s += `<polyline points="${xa},${ya} ${xa - 5},${ya - 4} ${xa - 9},${ya + 4} ${xa - 13},${ya - 4} ${xa - 17},${ya + 4} ${xa - 21},${ya}" fill="none" stroke="${VERM}" stroke-width="1.4"/>`;
+      } else {
+        s += `<polygon points="${xa},${ya} ${xa - 12},${ya - 7} ${xa - 12},${ya + 7}" fill="none" stroke="${VERM}" stroke-width="1.4"/>`;
+      }
+      s += `<line x1="${xa - 22}" y1="${ya - 9}" x2="${xa - 22}" y2="${ya + 9}" stroke="${VERM}" stroke-width="2"/>`;
+      s += `<text x="${xa - 26}" y="${ya - 12}" font-size="10" fill="${VERM}" text-anchor="end">${ap.startsWith("mola") ? "viga = mola" : "viga = apoio fixo"}</text>`;
+    }
   }
   // tirantes
   const corT = ["tirante", "variar"].includes(grupoAtivo) ? REALCE : "#111", corB = ["bulbo", "variar"].includes(grupoAtivo) ? REALCE : AZUL;

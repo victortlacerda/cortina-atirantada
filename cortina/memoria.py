@@ -150,6 +150,22 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
                                          + (" e a 1.ª linha ancorada nela." if r.get("linha_na_viga")
                                             else " e a 1.ª linha abaixo dela, em longarina própria.")
                                          if alt.get("viga_topo") else "Sem viga de coroamento."))
+    if alt.get("viga_topo"):
+        kv = par.get("k_viga") or 0.0
+        modo = par.get("viga_apoio", "nao")
+        if modo == "fixo":
+            doc.p("Viga como **apoio fixo no topo**: o topo não se desloca na horizontal (viga sobre apoio elástico com "
+                  "mola de 10⁹ kN/m/m; no PLAXIS, âncora de ponta fixa muito rígida)." +
+                  (f" No cálculo manual, o topo recebe a carga de 0 a z1/2: R = p_a · z1 / 2 = **{br(r['R_viga_topo'], 1)} kN/m**, "
+                   "e o trecho acima da 1.ª linha passa a ser vão (p·z1²/8) em vez de balanço." if r.get("topo_fixo") else
+                   " Com a 1.ª linha na própria viga, o cálculo manual deixa toda a carga nos tirantes (a favor da segurança)."))
+        elif modo == "mola" and kv > 0:
+            doc.p(f"Viga como **mola horizontal no topo**, k = {br(kv, 0)} kN/m por metro de cortina "
+                  "(conta na seção de valores adotados). Entra na viga sobre apoio "
+                  "elástico e no PLAXIS; o cálculo manual ignora a mola (a favor da segurança).")
+        else:
+            doc.p("A viga **não** foi considerada como apoio no topo (opção do usuário): o cálculo é por metro de cortina e "
+                  "a viga só entra no custo.")
     doc.h(2, f"{num}.2 Carga em cada linha")
     if len(r["linhas"]) == 1:
         doc.p(f"Uma linha: equilíbrio horizontal do apoio livre, T_h = ∫(σ'a + u) dz (0 a H + D_min) − ∫σ'p/FS dz (H a H + D_min) "
@@ -204,7 +220,9 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
         doc.p(f"Viga sobre apoio elástico: deslocamento máximo **{br(w['u_max_mm'], 1)} mm** a {br(w['z_u_max'])} m "
               f"(δ/H = {br(w['delta_H_pct'], 3)} %), no topo {br(w['u_topo_mm'], 1)} mm; momento máximo "
               f"{br(w['M_max_m'], 1)} kN·m/m = **{br(w['M_max_estaca'], 1)} kN·m por estaca**. "
-              + ("Convergiu" if w["convergiu"] else "NÃO convergiu") + f" em {w['iteracoes']} iterações.")
+              + ("Convergiu" if w["convergiu"] else "NÃO convergiu") + f" em {w['iteracoes']} iterações."
+              + (f" Reação da viga no topo: **{br(w['reacao_viga_kN_m'], 1)} kN/m** (k = {br(w['k_viga'], 0)} kN/m/m)."
+                 if w.get("k_viga") else ""))
         doc.tab(["Tirante", "Protensão (kN)", "Força final pela viga (kN)", "T_adm (kN)"],
                 [[li["nome"], br(li["protensao"], 0), br(w["forcas_tirantes"].get(li["nome"]), 1),
                   br(min(li["T_adm_aco"], li["T_adm_bulbo"]), 1)] for li in r["linhas"]])

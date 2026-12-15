@@ -6,7 +6,8 @@ Estimativa rápida, feita para TODA alternativa (inclusive no Slide, que não ca
   partindo do estado em repouso (K0 = 1 − sen φ) e limitadas pelos empuxos ativo e passivo de Rankine:
       atrás:  p = σ0 − k_h·u, com σa ≤ p ≤ σp      na frente (abaixo do fundo): p = σ0 + k_h·u, com σa ≤ p ≤ σp
 - empuxo d'água líquido (atrás − frente) como carga;
-- tirantes = molas com k = n · EA_cordoalha · cos²α / (L_livre · s) e a protensão P0 = F_prot · cos α / s.
+- tirantes = molas com k = n · EA_cordoalha · cos²α / (L_livre · s) e a protensão P0 = F_prot · cos α / s;
+- viga de coroamento (quando há viga e o vão entre pontos travados foi informado) = mola horizontal no topo.
 Análise da situação final (uma etapa só): não reproduz a sequência construtiva. Serve para comparar
 alternativas e dar a ordem de grandeza do deslocamento; o valor de projeto é o do PLAXIS.
 u > 0 = deslocamento para o lado escavado. Unidades kN, m, kPa.
@@ -69,6 +70,9 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
         P0 = li["protensao"] * math.cos(a) / alt["s"]
         anc.append((li["nome"], i, ka_, P0))
 
+    # viga de coroamento como mola horizontal no topo (só com viga e vão informado)
+    k_topo = float(par.get("k_viga") or 0.0) if alt.get("viga_topo") else 0.0
+
     est_r = np.zeros(nn, dtype=int)      # 0 elástico, -1 ativo, +1 passivo
     est_e = np.zeros(nn, dtype=int)
     u = np.zeros(nn)
@@ -92,6 +96,7 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
         for _, i, ka_, P0 in anc:
             K[2 * i, 2 * i] += ka_
             F[2 * i] -= P0
+        K[0, 0] += k_topo
         try:
             d = np.linalg.solve(K, F)
         except np.linalg.LinAlgError:
@@ -134,6 +139,7 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
             "delta_H_pct": round(float(abs(u[i_max])) / H * 100, 3),
             "M_max_m": round(float(np.max(np.abs(M))), 1),
             "M_max_estaca": round(float(np.max(np.abs(M))) * par["s_estaca"], 1),
-            "forcas_tirantes": forcas, "convergiu": convergiu, "iteracoes": it + 1,
+            "forcas_tirantes": forcas, "convergiu": convergiu,
+            "k_viga": round(k_topo, 1), "reacao_viga_kN_m": round(k_topo * float(u[0]), 2), "iteracoes": it + 1,
             "passivo_esgotado_ate": max(sob_passivo) if sob_passivo else None,
             "recalque_estimado_mm": round(float(abs(u[i_max])) * 1000, 1)}

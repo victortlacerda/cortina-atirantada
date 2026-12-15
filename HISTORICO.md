@@ -97,3 +97,21 @@ Feito:
 Testado: triagem do exemplo genérico com "comparar com e sem": 5088 combinações; sem viga 792 fecham
 (mín. R$ 10.226/m), com viga e linha abaixo 792 (R$ 11.826/m), com viga e linha na viga 680 (R$ 15.972/m).
 Testes com PLAXIS e Slide falsos OK; interface mostra a nova opção e o croqui.
+
+## Viga de coroamento como apoio no topo (15/12/2026)
+
+Victor achava que a viga entrava no cálculo como travamento do topo e pediu a opção de considerar ou não a
+viga como apoio fixo. Nova entrada "Considerar a viga como apoio no topo?":
+- **não considerar** (padrão, a favor da segurança: no modelo por metro, no meio de uma cortina longa e reta a
+  viga anda junto com as estacas);
+- **mola**: k = 384·E·I/(5·L⁴) (biapoiada) ou 384·E·I/L⁴ (biengastada), I = fator · h · b³/12 (fator 0,5 de
+  fissuração), L = vão entre pontos travados (cantos, contrafortes, estroncas), ou k informado;
+- **apoio fixo**: topo travado na horizontal.
+Onde entra: viga sobre apoio elástico (mola no nó do topo, reação na memória); PLAXIS (fixed-end anchor
+horizontal no topo, ativada na 1.ª fase; **[não testado]** no PLAXIS real); cálculo manual só com apoio fixo
+(o topo recebe p_a·z1/2 e o trecho acima da 1.ª linha vira vão); Slide: o equilíbrio limite não usa rigidez,
+então só o deslocamento estimado muda. Croqui mostra o símbolo do apoio.
+
+Testado no exemplo (2 linhas, z1 = 2 m, viga 0,8 × 0,8): mola com L = 30/20/10 m dá k = 43/220/3518 kN/m/m e
+quase não muda o deslocamento (a protensão já empurra o topo contra o solo); apoio fixo reduz T1 de 183 para
+131 kN (R no topo 25 kN/m). Testes com PLAXIS e Slide falsos OK.

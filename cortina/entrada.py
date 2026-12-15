@@ -107,6 +107,26 @@ CAMPOS = [
     C("folga_viga_linha1", "estaca", "Distância livre do fundo da viga à 1.ª linha (abaixo da viga)", "m", 0.50,
       "Só com a 1.ª linha abaixo da viga: espaço mínimo entre o fundo da viga e o eixo da 1.ª linha, para a "
       "longarina e a cabeça do tirante. A 1.ª linha fica em z ≥ h_viga + esta distância.", minimo=0.0),
+    C("viga_apoio", "estaca", "Considerar a viga como apoio no topo?", "", "não considerar",
+      "O cálculo é por metro de cortina (deformação plana): no meio de uma cortina longa e reta a viga anda junto com "
+      "as estacas e não trava nada. Ela só trava o topo quando tem onde se apoiar: cantos da escavação, "
+      "contrafortes, estroncas ou a laje/estrutura. 'não considerar': a favor da segurança. 'mola': a viga vira uma "
+      "mola horizontal no topo, com a rigidez da viga vencendo o vão entre esses pontos (entradas abaixo). "
+      "'apoio fixo': o topo não se desloca na horizontal (trechos curtos ou travados por estroncas/laje). "
+      "Vale só nas alternativas com viga.", "opcao",
+      opcoes=["não considerar", "mola (vão entre pontos travados)", "apoio fixo (topo travado)"]),
+    C("L_viga_vao", "estaca", "Viga como mola: vão entre pontos travados", "m", 10.0,
+      "Só com 'mola'. Distância entre os pontos que não se deslocam (cantos, contrafortes, estroncas). "
+      "k = c · E·I / L⁴ por metro: cai com L⁴, então em vãos longos (> 20 m) a mola fica pequena.", minimo=0.5),
+    C("vinculo_viga", "estaca", "Viga como apoio: vinculação nos pontos travados", "", "biapoiada",
+      "biapoiada: k = 384·E·I / (5·L⁴) (flecha 5qL⁴/384EI, a favor da segurança). biengastada: k = 384·E·I / L⁴ "
+      "(viga contínua nos cantos, mais rígida).", "opcao", opcoes=["biapoiada", "biengastada"]),
+    C("fator_I_viga", "estaca", "Viga como apoio: fator de redução da inércia (fissuração)", "", 0.5,
+      "Multiplica a inércia bruta da viga (I = h · b³ / 12, flexão no plano horizontal). 0,5 é usual para concreto "
+      "fissurado; 1,0 = seção bruta.", minimo=0.05, maximo=1.0),
+    C("k_viga_informado", "estaca", "Viga como apoio: rigidez informada (opcional)", "kN/m/m", 0.0,
+      "Só com 'mola'. Se você já tem a rigidez da mola do topo (de um modelo 3D, por exemplo), informe aqui; ela substitui o "
+      "cálculo pelo vão. 0 = calcular pelo vão.", minimo=0.0),
     C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga", "m", 1.0,
       "Sem viga de coroamento, a 1.ª linha precisa de cobertura de solo e de longarina própria."),
     C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd", "kN·m", 300.0,
@@ -422,6 +442,28 @@ def derivados(p):
         f"EA = Ecs · A / s = {br(Ecs * 1000, 0)} · {br(A, 4)} / {br(se)} = {br(EA, 0)} kN/m")
     add("EI_parede", "Rigidez à flexão por metro de cortina", EI, "kN·m²/m",
         f"EI = Ecs · I / s = {br(Ecs * 1000, 0)} · {br(I, 5)} / {br(se)} = {br(EI, 0)} kN·m²/m")
+    # viga de coroamento como mola horizontal no topo
+    Lv, kinf = p.get("L_viga_vao") or 0.0, p.get("k_viga_informado") or 0.0
+    modo_v = p.get("viga_apoio", "não considerar")
+    if modo_v.startswith("apoio fixo"):
+        add("k_viga", "Mola horizontal da viga no topo", 1e9, "kN/m/m",
+            "apoio fixo: topo travado na horizontal (rigidez muito grande, 10⁹ kN/m/m), só nas alternativas com viga")
+    elif not modo_v.startswith("mola"):
+        add("k_viga", "Mola horizontal da viga no topo", 0.0, "kN/m/m",
+            "não considerada: a viga não trava o topo no cálculo (a favor da segurança)")
+    elif kinf > 0:
+        add("k_viga", "Mola horizontal da viga no topo", kinf, "kN/m/m", "informada pelo usuário")
+    elif Lv > 0:
+        Iv = p["h_viga"] * p["b_viga"] ** 3 / 12 * p.get("fator_I_viga", 0.5)
+        EIv = Ecs * 1000 * Iv
+        c_, txt = (384 / 5, "384/5") if p.get("vinculo_viga", "biapoiada") == "biapoiada" else (384.0, "384")
+        kv = c_ * EIv / Lv ** 4
+        add("k_viga", "Mola horizontal da viga no topo", kv, "kN/m/m",
+            f"I = fator · h · b³ / 12 = {br(p.get('fator_I_viga', 0.5))} · {br(p['h_viga'])} · {br(p['b_viga'])}³ / 12 = "
+            f"{br(Iv, 5)} m⁴; E·I = {br(EIv, 0)} kN·m²; viga {p.get('vinculo_viga', 'biapoiada')} de vão L = {br(Lv)} m sob carga "
+            f"uniforme: k = {txt} · E·I / L⁴ = {br(kv, 0)} kN/m por metro de cortina (só nas alternativas com viga)")
+    else:
+        add("k_viga", "Mola horizontal da viga no topo", 0.0, "kN/m/m", "vão não informado: mola não considerada")
     g1 = p["camadas"][0]["gamma"]
     w = (p["gamma_concreto"] - g1) * A / se
     add("w_parede", "Peso da placa no PLAXIS (além do solo deslocado)", w, "kN/m/m",
@@ -488,6 +530,11 @@ def parametros(p):
                              "passo_ficha", "passo_comprimento", "escavar_abaixo", "D_estaca", "s_estaca",
                              "b_viga", "h_viga", "z1_min_sem_viga", "folga_viga_linha1")}
     par["linha1_viga"] = p.get("linha1_viga", "comparar as duas")
+    par["k_viga"] = d.get("k_viga", 0.0)
+    par["L_viga_vao"] = p.get("L_viga_vao") or 0.0
+    par["viga_apoio"] = ("fixo" if p.get("viga_apoio", "").startswith("apoio fixo")
+                         else "mola" if p.get("viga_apoio", "").startswith("mola") else "nao")
+    par["vinculo_viga"] = p.get("vinculo_viga", "biapoiada")
     par["M_Rd_estaca"] = p["M_Rd"] or None
     par["T_adm_cordoalha"] = d["T_adm_cordoalha"]
     par["EA_cordoalha"] = d["EA_cordoalha"]

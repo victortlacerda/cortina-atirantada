@@ -122,11 +122,15 @@ def avaliar(perfil, alt, par):
     D = arred(max(Dmin, par["ficha_min"]) + alt["folga_ficha"], par["passo_ficha"])
     if D > par["ficha_max"] + 1e-9:
         return None
-    meio = [0.0] + [(zs_t[k] + zs_t[k + 1]) / 2 for k in range(n - 1)] + [(zs_t[-1] + H) / 2]
-    Th = [T_1linha] if n == 1 else [pap * (meio[k + 1] - meio[k]) for k in range(n)]
+    # viga como apoio fixo no topo (1.ª linha abaixo da viga): o topo recebe a área de influência de 0 a z1/2
+    topo_fixo = bool(viga) and not na_viga and par.get("viga_apoio") == "fixo"
+    meio = [zs_t[0] / 2 if topo_fixo else 0.0] + [(zs_t[k] + zs_t[k + 1]) / 2 for k in range(n - 1)] + [(zs_t[-1] + H) / 2]
+    R_topo = pap * zs_t[0] / 2 if topo_fixo else 0.0
+    Th = [max(T_1linha - R_topo, 0.0)] if n == 1 else [pap * (meio[k + 1] - meio[k]) for k in range(n)]
     Th = [t * alt.get("fator_carga", 1.0) for t in Th]
+    R_topo *= alt.get("fator_carga", 1.0)
     a = math.radians(alt["alfa"])
-    M_bal = cache[("bal", zs_t[0])]
+    M_bal = pap * zs_t[0] ** 2 / 8 if topo_fixo else cache[("bal", zs_t[0])]
     M_vao = pap * alt["vao"] ** 2 / 10 if n > 1 else 0.0
     M_est = max(M_bal, M_vao, Minf)
     phi_m = cache["phi_m"]
@@ -170,7 +174,8 @@ def avaliar(perfil, alt, par):
               "Ma_ficha": round(Ma, 1), "Mp_ficha": round(Mp, 1), "T_1linha": round(T_1linha, 2),
               "M_bal": round(M_bal, 1), "M_vao": round(M_vao, 1), "M_inf": round(Minf, 1),
               "M_est": round(M_est, 1), "phi_medio": round(phi_m, 2), "theta": round(math.degrees(theta), 2),
-              "linhas": linhas, "viga_topo": viga, "linha_na_viga": na_viga})
+              "linhas": linhas, "viga_topo": viga, "linha_na_viga": na_viga,
+              "topo_fixo": topo_fixo, "R_viga_topo": round(R_topo, 2)})
     M_estaca = M_est * par["s_estaca"]
     r["M_estaca"] = round(M_estaca, 1)
     if par.get("M_Rd_estaca") and M_estaca > par["M_Rd_estaca"]:
