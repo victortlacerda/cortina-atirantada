@@ -78,3 +78,22 @@ Testado (15/12/2026, Python 3.12.10 do Windows):
 - Python do usuário importa `plxscripting` acrescentando o site-packages da distribuição do PLAXIS. **OK**.
 
 Ainda **não** rodado: o programa novo no PLAXIS real e no Slide real (ver ROADMAP).
+
+## Viga de coroamento: 1.ª linha na viga ou abaixo dela (15/12/2026)
+
+Victor notou que a maioria dos aprovados saía sem viga, mas quase toda contenção tem viga de coroamento, e
+pediu o caso "com viga no topo e 1.ª linha abaixo dela, em longarina própria".
+
+Feito:
+- Padrão passou a ser **com viga**; "sem viga" virou caso especial (o cálculo não dá ganho estrutural à viga,
+  então sem viga sempre sai mais barato pelo custo da viga, ~R$ 1.600/m no exemplo com 0,8 × 0,8 m).
+- Nova entrada "Com viga: onde fica a 1.ª linha": na viga, abaixo da viga (longarina própria) ou comparar as
+  duas (padrão). Nova entrada "distância livre do fundo da viga à 1.ª linha" (0,5 m).
+- Com a linha na viga, as demais linhas começam em z1 (antes todas subiam junto, o que penalizava essa
+  família); n_linhas conta a linha da viga.
+- Descrição das alternativas, memória (tabela por família: sem viga / com viga e linha na viga / com viga e
+  linha abaixo) e croqui da interface mostram a família.
+
+Testado: triagem do exemplo genérico com "comparar com e sem": 5088 combinações; sem viga 792 fecham
+(mín. R$ 10.226/m), com viga e linha abaixo 792 (R$ 11.826/m), com viga e linha na viga 680 (R$ 15.972/m).
+Testes com PLAXIS e Slide falsos OK; interface mostra a nova opção e o croqui.

@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import itertools
+import re
 import json
 import math
 
@@ -30,9 +31,10 @@ def ident(alt):
 def descrever(alt, r):
     lin = "; ".join(f"{li['nome']} z={li['z']:.1f} {li['n_cord']}φ Ll={li['L_livre']:.1f} Lb={li['L_bulbo']:.1f}"
                     for li in r["linhas"])
-    vt = "com viga, " if alt.get("viga_topo") else "sem viga, "
-    return (vt + f"{int(alt['n_linhas'])} linha(s), s = {alt['s']:.1f} m, α = {alt['alfa']:.0f}°, q_s: {QS.rotulo(alt['qs'])}, "
-            f"ficha {r['D']:.1f} m | {lin}").replace(".", ",")
+    vt = (("com viga (1.ª linha na viga), " if r.get("linha_na_viga") else "com viga (1.ª linha abaixo, em longarina), ")
+          if alt.get("viga_topo") else "sem viga, ")
+    return re.sub(r"(\d)\.(\d)", r"\1,\2", vt + f"{int(alt['n_linhas'])} linha(s), s = {alt['s']:.1f} m, α = {alt['alfa']:.0f}°, q_s: {QS.rotulo(alt['qs'])}, "
+            f"ficha {r['D']:.1f} m | {lin}")
 
 
 def triagem(perfil, grade, par, log=print):
@@ -44,6 +46,10 @@ def triagem(perfil, grade, par, log=print):
         alt["viga_topo"] = int(alt["viga_topo"])
         if alt["n_linhas"] == 1:
             alt["vao"] = 0.0
+            if alt["viga_topo"] == 2:       # só a linha da viga: z1 não importa
+                alt["z1"] = round(par["h_viga"] / 2, 2)
+        if alt["n_linhas"] == 2 and alt["viga_topo"] == 2:
+            alt["vao"] = 0.0                # linha da viga + uma linha abaixo: o vão da lista não entra
         chave = tuple(str(alt[k]) for k in CHAVES_VARIAR)
         if chave in vistos:
             continue

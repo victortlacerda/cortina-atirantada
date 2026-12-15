@@ -154,7 +154,9 @@ function exemplo(p) {
   const comViga = p.viga_topo === "com viga" || p.viga_topo === "comparar com e sem";
   const tir = [];
   for (let k = 0; k < n; k++) {
-    const z = (k === 0 && p.viga_topo === "com viga") ? num(p.h_viga, 0.8) / 2 : z1 + k * vao;
+    // com viga e 1.ª linha na viga: uma linha em z = h/2 e as demais a partir de z1
+    const naV = comViga && p.linha1_viga === "na viga";
+    const z = naV ? (k === 0 ? num(p.h_viga, 0.8) / 2 : z1 + (k - 1) * vao) : z1 + k * vao;
     if (z >= H) break;
     const Lc = Math.max((H - z) / (Math.cos(a) * Math.tan(th) + Math.sin(a)), 0);
     const Ll = Math.ceil(Math.max(Lc + folga, num(p.livre_min, 5)) * 2) / 2;

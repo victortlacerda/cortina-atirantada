@@ -147,7 +147,8 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs):
               br(li["L_bulbo"], 1), br(li["L_livre"] + li["L_bulbo"], 1), br(li["protensao"], 0)] for li in r["linhas"]])
     doc.p(f"Estaca: D = {br(p['D_estaca'])} m a cada {br(p['s_estaca'])} m, comprimento H + ficha = {br(H)} + {br(r['D'])} = "
           f"**{br(H + r['D'])} m**. " + ("Com viga de coroamento " + f"{br(p['b_viga'])} × {br(p['h_viga'])} m"
-                                         + (" e a 1.ª linha ancorada nela." if r.get("linha_na_viga") else ".")
+                                         + (" e a 1.ª linha ancorada nela." if r.get("linha_na_viga")
+                                            else " e a 1.ª linha abaixo dela, em longarina própria.")
                                          if alt.get("viga_topo") else "Sem viga de coroamento."))
     doc.h(2, f"{num}.2 Carga em cada linha")
     if len(r["linhas"]) == 1:
@@ -273,15 +274,23 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
             [[x["alt"]["id"], br(x["manual"]["custo"]["total"], 0), br(x["manual"]["robustez"], 2),
               br((x.get("viga") or {}).get("u_max_mm"), 1), br((x.get("viga") or {}).get("delta_H_pct"), 3),
               x["descricao"]] for x in front[:25]])
-    if p.get("viga_topo") == "comparar com e sem":
-        doc.h(2, "Com e sem viga de coroamento")
+    def familia(x):
+        if not x["alt"].get("viga_topo"):
+            return "sem viga"
+        return "com viga, 1.ª linha na viga" if x["manual"].get("linha_na_viga") else "com viga, 1.ª linha abaixo (longarina)"
+    fams = sorted({familia(x) for x in itens})
+    if len(fams) > 1:
+        doc.h(2, "Viga de coroamento e posição da 1.ª linha")
+        doc.p("Menor custo de cada família, por número de linhas. 'Com viga, 1.ª linha na viga': a viga faz o papel "
+              "da longarina da 1.ª linha. 'Com viga, 1.ª linha abaixo': a viga existe e a 1.ª linha tem longarina "
+              "própria abaixo dela. 'Sem viga': não paga a viga. O cálculo não dá ganho estrutural à viga.")
         rows = []
-        for vt in (0, 1):
+        for f in fams:
             for n in sorted({x["alt"]["n_linhas"] for x in itens}):
-                xs = [x for x in itens if x["alt"]["viga_topo"] == vt and x["alt"]["n_linhas"] == n]
+                xs = [x for x in itens if familia(x) == f and x["alt"]["n_linhas"] == n]
                 if xs:
                     b = min(xs, key=lambda x: x["manual"]["custo"]["total"])
-                    rows.append(["com viga" if vt else "sem viga", n, len(xs), br(b["manual"]["custo"]["total"], 0),
+                    rows.append([f, n, len(xs), br(b["manual"]["custo"]["total"], 0),
                                  br((b.get("viga") or {}).get("u_max_mm"), 1), b["alt"]["id"]])
         doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
     tabela_analisadas(doc, analisadas, por_id, p, motor)

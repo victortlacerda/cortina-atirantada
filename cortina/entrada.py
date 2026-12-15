@@ -89,13 +89,24 @@ CAMPOS = [
     C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118)", "", 1.0,
       "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
     C("gamma_concreto", "estaca", "Peso específico do concreto", "kN/m³", 25.0, "Peso da estaca (PLAXIS desconta o solo deslocado)."),
-    C("viga_topo", "estaca", "Viga de coroamento no topo", "", "comparar com e sem",
-      "Viga de concreto que une as cabeças das estacas. 'com viga': a 1.ª linha de tirantes pode ficar na própria "
-      "viga (z = h/2), sem longarina separada para ela, e a viga entra no custo. 'sem viga': cada linha tem a sua "
-      "longarina e a 1.ª linha fica a pelo menos a profundidade mínima abaixo. 'comparar com e sem': gera as duas "
-      "famílias de alternativas e mostra lado a lado.", "opcao", opcoes=["sem viga", "com viga", "comparar com e sem"]),
+    C("viga_topo", "estaca", "Viga de coroamento no topo", "", "com viga",
+      "Viga de concreto que une as cabeças das estacas (o normal em obra). 'com viga': a viga entra no custo e a "
+      "1.ª linha de tirantes fica na própria viga ou abaixo dela, em longarina própria (veja a opção seguinte). "
+      "'sem viga': caso especial, sem nada no topo; cada linha tem a sua longarina e a 1.ª linha fica a pelo menos a "
+      "profundidade mínima abaixo do topo. 'comparar com e sem': gera as duas famílias e mostra lado a lado. "
+      "Atenção: o cálculo não dá à viga nenhum ganho estrutural (o modelo é por metro de cortina), então 'sem viga' "
+      "sai sempre mais barato pelo custo da viga.", "opcao", opcoes=["com viga", "sem viga", "comparar com e sem"]),
+    C("linha1_viga", "estaca", "Com viga: onde fica a 1.ª linha de tirantes", "", "comparar as duas",
+      "'na viga': a 1.ª linha é ancorada na própria viga de coroamento (z = h/2), sem longarina para ela. "
+      "'abaixo da viga': a 1.ª linha fica abaixo da viga, na sua própria longarina, nas profundidades da lista "
+      "'Profundidade da 1.ª linha' (só valem as que ficam pelo menos a folga abaixo do fundo da viga). "
+      "'comparar as duas': gera as duas famílias.", "opcao",
+      opcoes=["comparar as duas", "na viga", "abaixo da viga (longarina própria)"]),
     C("b_viga", "estaca", "Largura da viga de coroamento", "m", 0.80, "Só com viga."),
     C("h_viga", "estaca", "Altura da viga de coroamento", "m", 0.80, "Só com viga. A linha de tirantes na viga fica em z = h/2."),
+    C("folga_viga_linha1", "estaca", "Distância livre do fundo da viga à 1.ª linha (abaixo da viga)", "m", 0.50,
+      "Só com a 1.ª linha abaixo da viga: espaço mínimo entre o fundo da viga e o eixo da 1.ª linha, para a "
+      "longarina e a cabeça do tirante. A 1.ª linha fica em z ≥ h_viga + esta distância.", minimo=0.0),
     C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga", "m", 1.0,
       "Sem viga de coroamento, a 1.ª linha precisa de cobertura de solo e de longarina própria."),
     C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd", "kN·m", 300.0,
@@ -147,8 +158,10 @@ CAMPOS = [
     C("escavar_abaixo", "regras", "Escavação abaixo de cada linha antes de instalá-la", "m", 0.5,
       "Define as etapas construtivas do PLAXIS: escava até 0,5 m abaixo da linha, instala e protende, escava a próxima."),
     # 11. variar
-    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes.", "lista"),
-    C("v_z1", "variar", "Profundidade da 1.ª linha", "m", "1.5, 2.0, 2.5", "Abaixo do topo da cortina.", "lista"),
+    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes. Com a 1.ª linha na viga, conta também a linha da viga.", "lista"),
+    C("v_z1", "variar", "Profundidade da 1.ª linha", "m", "1.5, 2.0, 2.5",
+      "Abaixo do topo da cortina. Com viga e uma linha na própria viga, é a profundidade da 1.ª linha abaixo da viga "
+      "(a da viga fica em z = h/2). Com viga, só valem as profundidades ≥ h_viga + distância livre.", "lista"),
     C("v_vao", "variar", "Vão vertical entre linhas", "m", "2.0, 2.5, 3.0, 3.5", "Distância vertical entre linhas consecutivas.", "lista"),
     C("v_s", "variar", "Espaçamento horizontal dos tirantes", "m", "1.0, 2.0, 3.0",
       "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista"),
@@ -473,7 +486,8 @@ def parametros(p):
                              "bulbo_min", "bulbo_max", "livre_min", "folga_cunha_abs", "folga_cunha_H", "vao_min_fundo",
                              "vao_max_fundo", "vao_max_fundo_1linha", "vao_min", "ficha_min", "ficha_max",
                              "passo_ficha", "passo_comprimento", "escavar_abaixo", "D_estaca", "s_estaca",
-                             "b_viga", "h_viga", "z1_min_sem_viga")}
+                             "b_viga", "h_viga", "z1_min_sem_viga", "folga_viga_linha1")}
+    par["linha1_viga"] = p.get("linha1_viga", "comparar as duas")
     par["M_Rd_estaca"] = p["M_Rd"] or None
     par["T_adm_cordoalha"] = d["T_adm_cordoalha"]
     par["EA_cordoalha"] = d["EA_cordoalha"]
@@ -489,10 +503,16 @@ def parametros(p):
 
 
 def grade(p):
-    """Listas a combinar. viga_topo: 0 = sem viga, 1 = com viga (com viga, z1 ganha a opção h/2, tirante na viga)."""
+    """Listas a combinar. viga_topo: 0 = sem viga; 1 = com viga e a 1.ª linha abaixo dela, em longarina própria,
+    na profundidade z1; 2 = com viga e uma linha ancorada na própria viga (z = h/2), mais as demais a partir de z1
+    (n_linhas conta a linha da viga). Com viga, z1 precisa ficar a pelo menos h + folga do topo."""
     g = {k: list(p["v_" + k]) for k in CHAVES_VARIAR if k != "viga_topo"}
-    op = p.get("viga_topo", "sem viga")
-    g["viga_topo"] = [0] if op == "sem viga" else ([1] if op == "com viga" else [0, 1])
-    if 1 in g["viga_topo"]:
-        g["z1"] = sorted(set(g["z1"]) | {round(p["h_viga"] / 2, 2)})
+    op = p.get("viga_topo", "com viga")
+    modo = p.get("linha1_viga", "comparar as duas")
+    com = [2] if modo == "na viga" else ([1] if modo.startswith("abaixo") else [1, 2])
+    g["viga_topo"] = [0] if op == "sem viga" else (com if op == "com viga" else [0] + com)
+    if op != "sem viga":
+        zmin = p["h_viga"] + p.get("folga_viga_linha1", 0.5)
+        if not any(z >= zmin - 1e-9 for z in g["z1"]):
+            g["z1"] = sorted(set(g["z1"]) | {round(math.ceil(zmin * 10 - 1e-9) / 10, 2)})
     return g

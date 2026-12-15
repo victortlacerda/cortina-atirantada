@@ -73,14 +73,19 @@ def avaliar(perfil, alt, par):
     """Dimensiona uma alternativa. alt: n_linhas, z1, vao, s, alfa, qs, folga_livre, folga_bulbo, cord_extra,
     f_protensao, folga_ficha (e fator_carga opcional). Devolve dict ou None se não fecha."""
     H, n = perfil.H, int(alt["n_linhas"])
-    zs_t = [round(alt["z1"] + k * alt["vao"], 2) for k in range(n)]
-    r = {"zs": zs_t, "ok": True, "motivos": []}
     viga = int(alt.get("viga_topo", 0))
-    if n > 1 and alt["vao"] < par.get("vao_min", 0.0) - 1e-9:
+    if viga == 2:                         # uma linha na própria viga (z = h/2) e as demais a partir de z1
+        zs_t = [round(par["h_viga"] / 2, 2)] + [round(alt["z1"] + k * alt["vao"], 2) for k in range(n - 1)]
+    else:
+        zs_t = [round(alt["z1"] + k * alt["vao"], 2) for k in range(n)]
+    r = {"zs": zs_t, "ok": True, "motivos": []}
+    if n - (1 if viga == 2 else 0) > 1 and alt["vao"] < par.get("vao_min", 0.0) - 1e-9:
         return None
     if not viga and zs_t[0] < par.get("z1_min_sem_viga", 0.0) - 1e-9:
         return None                       # sem viga: 1.ª linha precisa de cobertura e longarina própria
-    na_viga = bool(viga) and zs_t[0] <= par.get("h_viga", 0.0) + 1e-9   # 1.ª linha ancorada na própria viga
+    na_viga = viga == 2                   # 1.ª linha ancorada na própria viga
+    if viga and (n > 1 or viga == 1) and alt["z1"] < par.get("h_viga", 0.0) + par.get("folga_viga_linha1", 0.0) - 1e-9:
+        return None                       # abaixo da viga: espaço para a longarina e a cabeça do tirante
     if zs_t[-1] > H - par["vao_min_fundo"] + 1e-9:
         return None
     if n > 1 and H - zs_t[-1] > par["vao_max_fundo"] + 1e-9:
