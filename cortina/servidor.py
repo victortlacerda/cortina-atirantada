@@ -34,12 +34,14 @@ class Trabalho:
         self.lock = threading.Lock()
         self.rodando = False
         self.log, self.etapa, self.resumo, self.erro, self.inicio = [], "", None, None, None
+        self.prog = {}
 
     def iniciar(self, projeto, programa, so_triagem):
         with self.lock:
             if self.rodando:
                 return False
             self.rodando, self.log, self.etapa, self.resumo, self.erro = True, [], "iniciando", None, None
+            self.prog = {}
             self.inicio = time.time()
         threading.Thread(target=self._rodar, args=(projeto, programa, so_triagem), daemon=True).start()
         return True
@@ -61,7 +63,7 @@ class Trabalho:
                     motor = MotorSlide()
             projeto["programa"] = programa
             self.resumo = F.executar(projeto, motor, log=self._log, so_triagem=so_triagem,
-                                     progresso=lambda t: setattr(self, "etapa", t))
+                                     progresso=self._progresso)
             self.etapa = "concluído"
         except Exception as e:  # noqa: BLE001
             self.erro = f"{type(e).__name__}: {e}"
@@ -71,9 +73,18 @@ class Trabalho:
         finally:
             self.rodando = False
 
+    def _progresso(self, d):
+        with self.lock:
+            if isinstance(d, dict):
+                self.prog = d
+                self.etapa = d.get("etapa", self.etapa)
+            else:
+                self.etapa = str(d)
+
     def estado(self, desde=0):
         with self.lock:
             return {"rodando": self.rodando, "etapa": self.etapa, "log": self.log[desde:], "n": len(self.log),
+                    "progresso": self.prog, "pid": os.getpid(),
                     "resumo": self.resumo, "erro": self.erro,
                     "segundos": round(time.time() - self.inicio) if self.inicio else 0}
 
@@ -175,7 +186,7 @@ def criar_handler(programa, trabalho):
                     return self._json({"ok": False, "erro": f"não achei {exe}"})
                 if not senha:
                     return self._json({"ok": False, "erro": "digite a senha do servidor de scripts"})
-                subprocess.Popen([exe, f"--AppServerPort={int(porta)}", f"--AppServerPassword={senha}"])
+                abrir_independente([exe, f"--AppServerPort={int(porta)}", f"--AppServerPassword={senha}"])
                 return self._json({"ok": True})
             if u.path == "/api/abrir_pasta":
                 alvo = (RAIZ / (d.get("pasta") or "resultados")).resolve()
@@ -188,12 +199,35 @@ def criar_handler(programa, trabalho):
     return H
 
 
+def abrir_independente(cmd):
+    """Abre um programa (PLAXIS) fora da árvore deste processo: se a janela do programa fechar, o PLAXIS continua."""
+    if os.name != "nt":
+        return subprocess.Popen(cmd, start_new_session=True)
+    base = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        return subprocess.Popen(cmd, creationflags=base | subprocess.CREATE_BREAKAWAY_FROM_JOB, close_fds=True)
+    except OSError:
+        return subprocess.Popen(cmd, creationflags=base, close_fds=True)
+
+
+class ServidorExclusivo(ThreadingHTTPServer):
+    """No Windows, SO_REUSEADDR deixa dois programas na mesma porta e o navegador fala com o errado.
+    Aqui a porta é exclusiva: se já estiver em uso, o programa passa para a próxima."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def servir(programa, porta, abrir=True):
     trabalho = Trabalho()
     srv = None
     for p in range(porta, porta + 20):
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", p), criar_handler(programa, trabalho))
+            srv = ServidorExclusivo(("127.0.0.1", p), criar_handler(programa, trabalho))
             porta = p
             break
         except OSError:

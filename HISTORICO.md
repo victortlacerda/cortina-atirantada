@@ -157,3 +157,20 @@ Victor esclareceu: preto e branco é só o texto, os títulos e a formatação. 
 legendas voltaram a ser coloridos (croquis com as cores originais; camadas em tons de terra, estaca rosa,
 tirantes azuis, cunha ativa vermelha e passiva verde nos desenhos do PLAXIS/Slide; curvas em cores; telas do
 Slide e do SlideInterpret em cores). A memória não converte mais as imagens para cinza.
+
+## PLAXIS fechou perto do fim; painel de progresso (15/12/2026)
+O exemplo Cortina_matheus parou às 15:53 ao começar o caso alt_2L_f458cf_HS (18 alternativas MC e HS
+já calculadas). Não houve erro do PLAXIS nem do Python registrado no Windows; no mesmo minuto o app do
+Claude se atualizou e reiniciou. A interface que calculava era uma cópia do programa aberta pelo Claude
+em segundo plano na mesma porta 8765 (o Windows deixava duas na mesma porta), e o PLAXIS tinha sido aberto
+por ela pelo botão "Abrir o PLAXIS": quando o app reiniciou, os dois fecharam juntos, sem deixar registro.
+
+Corrigido:
+- A porta da interface agora é exclusiva: se já houver um programa nela, o novo usa a próxima.
+- O botão "Abrir o PLAXIS" abre o PLAXIS fora da árvore do programa: se a janela do programa fechar, o
+  PLAXIS continua aberto.
+- Todo o registro vai também para `resultados/<projeto>/execucao.log`, com hora.
+- Painel de progresso na interface: etapa, rodada, alternativa N de M, o que está fazendo agora (montando
+  e calculando as fases, lendo o Output, buscas do Slide), tempo decorrido, média por alternativa,
+  estimativa do que falta e hora prevista do fim. Na etapa 2 mostra quantas alternativas faltam.
+- Se a janela do programa fechar, a página avisa e diz para rodar de novo (retoma do caso onde parou).

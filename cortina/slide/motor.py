@@ -239,6 +239,7 @@ class MotorSlide:
                 pass
             if out is None:
                 t0 = time.time()
+                getattr(self, "progresso", lambda t: None)(f"{ident}: buscas circular e não circular no Slide")
                 out = rodar_caso(caso, self.aslide, int(p["slide_timeout"]), dest)
                 log(f"    {ident}: {out['status']} em {time.time() - t0:.0f} s")
                 if out["status"] != "OK":

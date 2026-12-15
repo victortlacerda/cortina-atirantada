@@ -59,7 +59,19 @@
     <button id="bt-rodar">Rodar no programa</button>
   </div>
   <div id="andamento" hidden>
-    <p><b>Etapa:</b> <span id="etapa"></span> <span id="tempo"></span></p>
+    <div id="prog">
+      <div class="linha"><b>Etapa</b><span id="etapa"></span></div>
+      <div class="linha"><b>Alternativa</b><span id="p-alt">—</span></div>
+      <div class="linha"><b>Agora</b><span id="p-detalhe">—</span></div>
+      <div class="barra"><div id="p-barra"></div></div>
+      <div class="tempos">
+        <span><b>Decorrido</b> <span id="tempo">0 s</span></span>
+        <span><b>Média por alternativa</b> <span id="p-media">—</span></span>
+        <span><b>Falta (estimativa)</b> <span id="p-eta">—</span></span>
+        <span><b>Fim previsto</b> <span id="p-fim">—</span></span>
+      </div>
+      <p class="dica" id="p-aviso">Deixe a janela preta do programa aberta. Se ela fechar, rode de novo: os casos já calculados não são refeitos.</p>
+    </div>
     <pre id="log"></pre>
   </div>
   <div id="resultado" hidden></div>

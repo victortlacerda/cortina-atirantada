@@ -305,17 +305,62 @@ async function rodar(soTriagem) {
   if (PROG === "plaxis") proj.plaxis_senha = $("#senha-plaxis").value;
   const r = await api("/api/rodar", { projeto: proj, so_triagem: soTriagem });
   if (!r.ok) { alert("Não foi possível iniciar:\n- " + (r.erros || []).join("\n- ")); return; }
-  $("#andamento").hidden = false; $("#resultado").hidden = true; $("#log").textContent = ""; nLog = 0;
+  $("#andamento").hidden = false; $("#resultado").hidden = true; $("#log").textContent = ""; nLog = 0; pidServidor = null;
+  $("#p-aviso").className = "dica";
   $("#bt-rodar").disabled = $("#bt-triagem").disabled = true;
   clearInterval(poll);
   poll = setInterval(acompanhar, 1000);
 }
 
+function hms(s) {
+  if (s === null || s === undefined) return "—";
+  s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : m ? `${m} min ${String(ss).padStart(2, "0")} s` : `${ss} s`;
+}
+
+let pidServidor = null, falhas = 0;
+function painel(r) {
+  const p = r.progresso || {};
+  $("#etapa").textContent = r.etapa || p.etapa || "";
+  $("#tempo").textContent = hms(r.segundos);
+  $("#p-alt").textContent = p.n ? `rodada ${p.rodada} de no máximo ${p.rodadas} · ${p.k} de ${p.n} · ${p.alt}` : "—";
+  $("#p-detalhe").textContent = p.detalhe || "—";
+  $("#p-media").textContent = p.seg_caso ? hms(p.seg_caso) : "medindo na 1.ª alternativa";
+  const tot = (p.casos_feitos || 0) + (p.restantes_max || 0);
+  const pct = !r.rodando ? 100 : tot ? Math.min(98, 5 + 90 * (p.casos_feitos || 0) / tot) : 3;
+  $("#p-barra").style.width = pct + "%";
+  if (p.eta_s && r.rodando) {
+    const fim = new Date(Date.now() + p.eta_s * 1000);
+    $("#p-eta").textContent = "até " + hms(p.eta_s);
+    $("#p-fim").textContent = "até " + fim.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  } else { $("#p-eta").textContent = r.rodando ? "—" : "0 s"; $("#p-fim").textContent = r.rodando ? "—" : "concluído"; }
+}
+
 async function acompanhar() {
-  const r = await api("/api/status?desde=" + nLog);
+  let r;
+  try { r = await api("/api/status?desde=" + nLog); falhas = 0; }
+  catch (e) {
+    if (++falhas >= 5) {
+      clearInterval(poll);
+      $("#p-aviso").className = "erro";
+      $("#p-aviso").textContent = "A janela do programa foi fechada (o cálculo parou). Abra o programa de novo e clique em Rodar: " +
+        "ele retoma do caso onde parou. O registro completo fica em resultados/<projeto>/execucao.log.";
+      $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;
+    }
+    return;
+  }
+  if (pidServidor === null) pidServidor = r.pid;
+  if (r.pid !== pidServidor || (!r.rodando && !r.etapa && nLog > 0)) {
+    clearInterval(poll);
+    $("#p-aviso").className = "erro";
+    $("#p-aviso").textContent = "O programa que estava calculando foi fechado e esta página agora fala com outro. " +
+      "Clique em Rodar de novo: os casos já calculados não são refeitos. Registro em resultados/<projeto>/execucao.log.";
+    $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;
+    return;
+  }
   nLog = r.n;
   if (r.log.length) { const lg = $("#log"); lg.textContent += r.log.join("\n") + "\n"; lg.scrollTop = lg.scrollHeight; }
-  $("#etapa").textContent = r.etapa; $("#tempo").textContent = `(${r.segundos} s)`;
+  painel(r);
   if (!r.rodando) {
     clearInterval(poll);
     $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;

@@ -112,6 +112,18 @@ def verificar(res, item, p, par):
     return v
 
 
+def _log_em_arquivo(log, arq):
+    """Mesmo log, também gravado em execucao.log na pasta do projeto (fica mesmo se a janela fechar)."""
+    def f(*a):
+        log(*a)
+        try:
+            with open(arq, "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+        except OSError:
+            pass
+    return f
+
+
 def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
     """Roda o projeto inteiro. motor = None (ou so_triagem) faz só a parte manual. Devolve o resumo."""
     t0 = time.time()
@@ -121,6 +133,18 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
         raise ValueError("Entradas com problema:\n- " + "\n- ".join(erros))
     pasta = pasta_projeto(p, programa)
     pasta.mkdir(parents=True, exist_ok=True)
+    log = _log_em_arquivo(log, pasta / "execucao.log")
+    log(f"\n##### Execução iniciada em {time.strftime('%d/%m/%Y %H:%M:%S')} ({programa})")
+    estado = {"inicio": t0, "etapa": "", "rodada": 0, "rodadas": p["rodadas"], "k": 0, "n": 0, "alt": "",
+              "detalhe": "", "casos_feitos": 0, "seg_caso": None, "restantes_max": None, "eta_s": None}
+
+    def prog(**kw):
+        estado.update(kw)
+        if estado["seg_caso"] and estado["restantes_max"] is not None:
+            # alternativas que faltam × tempo médio por alternativa + memória (prints e PDF)
+            estado["eta_s"] = round(estado["restantes_max"] * estado["seg_caso"] + 90)
+        if progresso:
+            progresso(dict(estado, decorrido_s=round(time.time() - t0)))
     arquivar_se_mudou(p, pasta, log)
     (pasta / "casos").mkdir(parents=True, exist_ok=True)
     E.gravar(p, pasta / "projeto.json")
@@ -131,8 +155,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
 
     def etapa(txt):
         log(f"\n=== {txt}")
-        if progresso:
-            progresso(txt)
+        prog(etapa=txt, detalhe="")
 
     etapa("1. Triagem manual de todas as combinações")
     itens, total = A.triagem(perfil, E.grade(p), par, log)
@@ -140,7 +163,12 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
         raise ValueError("Nenhuma alternativa fecha no cálculo manual. Aumente as listas (linhas, vãos, espaçamentos), "
                          "o bulbo máximo ou a ficha máxima, e confira os parâmetros do solo.")
     etapa("2. Deslocamento por viga sobre apoio elástico")
-    A.deslocamento(itens, perfil, par, kh, log)
+
+    def avanco(k, n, dt):
+        falta = dt / k * (n - k)
+        prog(detalhe=f"{k} de {n} alternativas (falta cerca de {falta / 60:.0f} min nesta etapa)" if falta >= 60
+             else f"{k} de {n} alternativas (falta menos de 1 min nesta etapa)")
+    A.deslocamento(itens, perfil, par, kh, log, avanco=avanco)
     for x in itens:
         x["descricao"] = A.descrever(x["alt"], x["manual"])
     A.gravar_csv(pasta / "triagem.csv", [A.linha_triagem(x) for x in itens], A.CAMPOS_TRIAGEM)
@@ -161,7 +189,9 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                     A.deslocamento([x], perfil, par, kh, log=lambda *_: None)
                     x["descricao"] = A.descrever(x["alt"], r)
                     por_id[h["id_alt"]] = x
+        motor.progresso = lambda txt: prog(detalhe=txt)
         motor.abrir(p, log)
+        tempos = []
         try:
             fila = A.selecionar(itens, p["n_software"], assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
             vistos = set()
@@ -174,9 +204,16 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                     por_id[item["alt"]["id"]] = item
                     vistos.add(item["alt"]["id"])
                     log(f"[{k}/{len(fila)}] {item['alt']['id']}: {item['descricao']}")
-                    if progresso:
-                        progresso(f"rodada {rodada}: {k}/{len(fila)} ({item['alt']['id']})")
-                    for res in motor.rodar(item, p, der, pasta / "casos", log):
+                    restam = (len(fila) - k + 1) + (p["rodadas"] - rodada) * p["n_software"]
+                    prog(rodada=rodada, k=k, n=len(fila), alt=item["alt"]["id"], detalhe="", restantes_max=restam)
+                    t_alt = time.time()
+                    resultados = motor.rodar(item, p, der, pasta / "casos", log)
+                    dt_alt = time.time() - t_alt
+                    if dt_alt > 3:          # caso já calculado (retomada) não entra na média
+                        tempos.append(dt_alt)
+                    prog(casos_feitos=estado["casos_feitos"] + 1, restantes_max=restam - 1,
+                         seg_caso=round(sum(tempos) / len(tempos)) if tempos else None)
+                    for res in resultados:
                         if res is None:
                             continue
                         v = verificar(res, item, p, par)

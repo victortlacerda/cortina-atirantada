@@ -59,3 +59,11 @@ footer { color: var(--cinza); font-size: 12px; padding: 0 28px 24px; }
 .destaque { animation: pisca 1.2s ease-in-out 1; }
 @keyframes pisca { 0% { background: #fff6c2; } 100% { background: transparent; } }
 @media (max-width: 1150px) { main { grid-template-columns: 1fr; } #painel { position: static; max-height: none; } }
+
+#prog { border: 1px solid #c9d3df; border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: #f7f9fc; }
+#prog .linha { display: flex; gap: 10px; margin: 3px 0; }
+#prog .linha b { min-width: 90px; }
+#prog .barra { height: 14px; background: #e3e8ef; border-radius: 7px; overflow: hidden; margin: 8px 0; }
+#prog .barra div { height: 100%; width: 0; background: #1566d1; transition: width .5s; }
+#prog .tempos { display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.95em; }
+#prog .erro { color: #b00020; font-weight: bold; }

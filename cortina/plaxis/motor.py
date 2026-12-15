@@ -36,6 +36,7 @@ class MotorPlaxis:
 
     def __init__(self):
         self.con = None
+        self.progresso = lambda txt: None
 
     def abrir(self, p, log):
         pasta = p.get("plaxis_python")
@@ -93,6 +94,7 @@ class MotorPlaxis:
                 info = _ler(dest / "modelo_info.json")
                 if not (info and info.get("ok")):
                     t0 = time.time()
+                    self.progresso(f"{ident}: montando o modelo e calculando as fases no PLAXIS ({ms})")
                     info = MOD.rodar_caso(s_i, g_i, caso, str(pasta), malha=p["malha"])
                     log(f"    {ident}: cálculo {'OK' if info['ok'] else 'FALHOU'} em {time.time() - t0:.0f} s | FS = {info.get('FS')}")
                     if not info["ok"]:
@@ -100,6 +102,7 @@ class MotorPlaxis:
                         saida.append(None)
                         continue
                 try:
+                    self.progresso(f"{ident}: lendo resultados e exportando imagens no Output")
                     res = extrair_caso(s_i, g_i, self.senha, str(dest))
                 except Exception as e:  # noqa: BLE001
                     log(f"    extração falhou: {type(e).__name__}: {str(e)[:300]}")

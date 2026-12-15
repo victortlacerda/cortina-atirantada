@@ -65,13 +65,18 @@ def triagem(perfil, grade, par, log=print):
     return saida, total
 
 
-def deslocamento(itens, perfil, par, kh, log=print, limite=4000):
-    """Viga sobre apoio elástico nas alternativas (as mais baratas primeiro, até `limite`)."""
+def deslocamento(itens, perfil, par, kh, log=print, limite=4000, avanco=None):
+    """Viga sobre apoio elástico nas alternativas (as mais baratas primeiro, até `limite`).
+    avanco(k, n, segundos): chamado a cada 50 alternativas, para o painel de progresso."""
+    import time
     cache = {}
     ordem = sorted(itens, key=lambda x: x["manual"]["custo"]["total"])
+    n_tot, t0 = min(len(ordem), limite), time.time()
     for k, x in enumerate(ordem):
         if k >= limite:
             break
+        if avanco and k % 50 == 0 and k:
+            avanco(k, n_tot, time.time() - t0)
         a, r = x["alt"], x["manual"]
         chave = (r["D"], a["s"], a["alfa"], tuple((li["z"], li["n_cord"], li["L_livre"], li["protensao"]) for li in r["linhas"]))
         if chave not in cache:
