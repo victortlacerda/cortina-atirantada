@@ -151,3 +151,9 @@ Victor perguntou se o app usava métodos só de círculo em superfície não cir
 Spencer/GLE (válidos nos dois tipos), mas a tabela e o gráfico de FS por método mostravam Fellenius e Bishop
 simplificado também na busca não circular (no teste real: Fellenius 0,85 e Bishop 0,03, sem sentido). Agora
 esses dois só aparecem na busca circular (`SO_CIRCULAR` em `slide/motor.py`).
+
+## Figuras coloridas (15/12/2026)
+Victor esclareceu: preto e branco é só o texto, os títulos e a formatação. Gráficos, croquis, prints e
+legendas voltaram a ser coloridos (croquis com as cores originais; camadas em tons de terra, estaca rosa,
+tirantes azuis, cunha ativa vermelha e passiva verde nos desenhos do PLAXIS/Slide; curvas em cores; telas do
+Slide e do SlideInterpret em cores). A memória não converte mais as imagens para cinza.

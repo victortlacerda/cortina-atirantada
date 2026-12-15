@@ -47,10 +47,10 @@ def _camadas(ax, camadas, xmin, xmax, ymin, escav=None):
         if yt <= yb:
             continue
         h = EF.HACHURAS[i % len(EF.HACHURAS)]
-        ax.add_patch(plt.Rectangle((0, yb), xmax, yt - yb, facecolor="white", edgecolor="#9a9a9a", hatch=h, lw=0.4))
+        ax.add_patch(plt.Rectangle((0, yb), xmax, yt - yb, facecolor=EF.CORES_CAMADAS[i % len(EF.CORES_CAMADAS)], edgecolor="#8a7a5a", lw=0.4))
         ye = min(yt, escav) if escav is not None else yt
         if ye > yb:
-            ax.add_patch(plt.Rectangle((xmin, yb), -xmin, ye - yb, facecolor="white", edgecolor="#9a9a9a", hatch=h, lw=0.4))
+            ax.add_patch(plt.Rectangle((xmin, yb), -xmin, ye - yb, facecolor=EF.CORES_CAMADAS[i % len(EF.CORES_CAMADAS)], edgecolor="#8a7a5a", lw=0.4))
         ax.text(xmax - 0.3, (yt + yb) / 2, c.get("nome", c.get("chave", "")), ha="right", va="center", fontsize=7.5,
                 bbox=dict(fc="white", ec="black", lw=0.4, pad=1.5))
     ax.plot([xmin, xmax, xmax, xmin, xmin], [ymin, ymin, 0, 0, ymin], color="black", lw=0.8)
@@ -65,8 +65,8 @@ def _tirantes(ax, tirantes, ativos=None, rotulo=True):
         x1, y1 = x0 + t["L_livre"] * math.cos(a), y0 - t["L_livre"] * math.sin(a)
         L = t["L_livre"] + t["L_bulbo"]
         x2, y2 = x0 + L * math.cos(a), y0 - L * math.sin(a)
-        ax.plot([x0, x1], [y0, y1], color="black", lw=1.0)
-        ax.plot([x1, x2], [y1, y2], color="black", lw=4.0, solid_capstyle="butt")
+        ax.plot([x0, x1], [y0, y1], color=EF.AZUL, lw=1.0)
+        ax.plot([x1, x2], [y1, y2], color=EF.AZUL, lw=4.0, solid_capstyle="butt", alpha=0.8)
         if rotulo:
             ax.text(x2 + 0.3, y2, t["nome"], fontsize=7.5, va="center")
 
@@ -74,24 +74,24 @@ def _tirantes(ax, tirantes, ativos=None, rotulo=True):
 def _parede(ax, topo, ponta, largura=0.0, x=0.0):
     plt = EF.plt()
     if largura > 0.05:
-        ax.add_patch(plt.Rectangle((x, ponta), largura, topo - ponta, facecolor="#bfbfbf", edgecolor="black", lw=0.8, zorder=5))
+        ax.add_patch(plt.Rectangle((x, ponta), largura, topo - ponta, facecolor="#f3b6cc", edgecolor=EF.ROSA, lw=0.8, zorder=5))
     else:
-        ax.plot([x, x], [topo, ponta], color="black", lw=2.6, zorder=5)
+        ax.plot([x, x], [topo, ponta], color=EF.ROSA, lw=2.6, zorder=5)
 
 
 def _na(ax, pts):
     if pts:
         xs, ys = zip(*pts)
-        ax.plot(xs, ys, color="black", lw=0.9, ls=(0, (6, 3)))
+        ax.plot(xs, ys, color=EF.AZUL, lw=0.9, ls=(0, (6, 3)))
         x, y = pts[-1]
-        ax.plot([x - 1.0], [y + 0.25], marker="v", color="black", ms=5)
+        ax.plot([x - 1.0], [y + 0.25], marker="v", color=EF.AZUL, ms=5)
         ax.text(x - 1.4, y + 0.3, "NA", fontsize=7.5, ha="right")
 
 
 def _sobrecarga(ax, sob):
     if sob and sob.get("q"):
         for x in [sob["x1"] + k * (sob["x2"] - sob["x1"]) / 8 for k in range(9)]:
-            ax.annotate("", (x, 0), (x, 0.9), arrowprops=dict(arrowstyle="->", lw=0.6, color="black"))
+            ax.annotate("", (x, 0), (x, 0.9), arrowprops=dict(arrowstyle="->", lw=0.6, color=EF.VERMELHO))
         ax.text((sob["x1"] + sob["x2"]) / 2, 1.0, f"q = {br(sob['q'], 0)} kPa", ha="center", fontsize=7.5)
 
 
@@ -171,9 +171,9 @@ def plaxis(caso_dir: Path):
         for k, f in enumerate(sel):
             pw = f["parede"]
             ls = EF.LINHAS[k % len(EF.LINHAS)]
-            a1.plot([-u * 1000 for u in pw["ux"]], pw["y"], color="black", ls=ls, lw=1.1, label=f["nome"])
+            a1.plot([-u * 1000 for u in pw["ux"]], pw["y"], color=EF.CORES[k % len(EF.CORES)], lw=1.3, label=f["nome"])
             if pw.get("M"):
-                a2.plot(pw["M"], pw["y"], color="black", ls=ls, lw=1.1, label=f["nome"])
+                a2.plot(pw["M"], pw["y"], color=EF.CORES[k % len(EF.CORES)], lw=1.3, label=f["nome"])
         for a in (a1, a2):
             a.axhline(-caso["H"], color="black", lw=0.5, ls="--")
             a.axvline(0, color="black", lw=0.5)
@@ -193,7 +193,7 @@ def plaxis(caso_dir: Path):
             for k, nm in enumerate(nomes):
                 ys = [abs(f["tirantes"].get(nm)) if f.get("tirantes", {}).get(nm) is not None else None for f in fases]
                 xs_ = [i for i, y in zip(x, ys) if y is not None]
-                ax.plot(xs_, [y for y in ys if y is not None], color="black", ls=EF.LINHAS[k % 6],
+                ax.plot(xs_, [y for y in ys if y is not None], color=EF.CORES[k % len(EF.CORES)],
                         marker=EF.MARCAS[k % 6], ms=4, lw=1, label=nm)
             ax.set_xticks(x)
             ax.set_xticklabels([f["nome"] for f in fases], rotation=35, ha="right", fontsize=7)
@@ -207,7 +207,7 @@ def plaxis(caso_dir: Path):
         if fin.get("superficie"):
             s = fin["superficie"]
             fig, ax = plt.subplots(figsize=(9, 3))
-            ax.plot(s["x"], [u * 1000 for u in s["uy"]], color="black", lw=1.1)
+            ax.plot(s["x"], [u * 1000 for u in s["uy"]], color=EF.CORES[0], lw=1.3)
             ax.axhline(0, color="black", lw=0.5)
             ax.set_xlabel("distância da face (m)")
             ax.set_ylabel("recalque (mm)")
@@ -253,7 +253,7 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
     base(ax)
     f = caso.get("foco")
     if f:
-        ax.plot([f["p1"][0], f["p2"][0]], [f["p1"][1], f["p2"][1]], color="black", lw=0.8, ls="-.")
+        ax.plot([f["p1"][0], f["p2"][0]], [f["p1"][1], f["p2"][1]], color=EF.VERDE, lw=0.8, ls="-.")
         ax.text(f["p2"][0], f["p2"][1] - 0.4, "linha de foco", fontsize=7, ha="right", va="top")
     ax.set_title("Modelo do Slide: geometria, camadas, estaca, tirantes e NA", fontsize=9)
     figs.append((_salvar(fig, pf / "slide_modelo.png"),
@@ -270,7 +270,7 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
             m = ms.get(chave)
             if m and m.get("superficie"):
                 xs, ys = zip(*m["superficie"])
-                ax.plot(xs, ys, color="black", lw=1.6, ls=EF.LINHAS[k],
+                ax.plot(xs, ys, color=EF.CORES[[1, 3, 4, 5][k % 4]], lw=1.8, ls=EF.LINHAS[k],
                         label=f"{m['nome']}: FS = {br(m['FS'], 3)} ({m['classe']})")
                 k += 1
         if k:
@@ -286,13 +286,13 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
     if linhas:
         linhas.sort(key=lambda t: t[1])
         fig, ax = plt.subplots(figsize=(8, 0.28 * len(linhas) + 1))
-        ax.barh(range(len(linhas)), [t[1] for t in linhas], color=["#808080" if t[2] == "global" else "white"
+        ax.barh(range(len(linhas)), [t[1] for t in linhas], color=[EF.CORES[0] if t[2] == "global" else "#c7c7c7"
                                                                   for t in linhas], edgecolor="black", lw=0.6)
         ax.set_yticks(range(len(linhas)))
         ax.set_yticklabels([t[0] for t in linhas], fontsize=7.5)
         for i, t in enumerate(linhas):
             ax.text(t[1] + 0.01, i, br(t[1], 3), va="center", fontsize=7)
-        ax.set_xlabel("fator de segurança (cinza: superfície global; branco: local)")
+        ax.set_xlabel("fator de segurança (azul: superfície global; cinza: local)")
         ax.grid(True, axis="x")
         fig.tight_layout()
         figs.append((_salvar(fig, pf / "slide_fs_metodos.png"), "Fator de segurança por método e por busca",
@@ -322,7 +322,7 @@ def _env_slide():
 
 def capturar_slide(slim: Path, destino: Path, exe_interpret: Path, espera=15.0, log=print, metodo=None):
     """Abre o .slim no executável dado (SlideInterpret para o resultado, Slide para o modelo), maximiza, copia a
-    janela para PNG (tons de cinza) e fecha.
+    janela para PNG (colorido) e fecha.
 
     Precisa da área de trabalho livre por uns segundos (a janela vai para a frente)."""
     import ctypes
@@ -381,7 +381,7 @@ def capturar_slide(slim: Path, destino: Path, exe_interpret: Path, espera=15.0, 
             caixa = (max(r.left, 0) + 8, max(r.top, 0) + 8, r.right - 8, r.bottom - 8)
             img = ImageGrab.grab(bbox=caixa, all_screens=True)
         destino.parent.mkdir(parents=True, exist_ok=True)
-        img.convert("L").save(destino)      # preto e branco
+        img.convert("RGB").save(destino)
         return str(destino)
     except Exception as e:  # noqa: BLE001
         log(f"  captura do Slide falhou: {type(e).__name__}: {e}")

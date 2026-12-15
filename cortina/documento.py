@@ -1,5 +1,5 @@
 """Documento neutro (títulos, parágrafos, equações, tabelas, figuras, referências) e três renderizadores no padrão
-técnico da ABNT (NBR 14724, NBR 6024, NBR 6027, NBR 6023 e as normas de apresentação tabular), em preto e branco:
+técnico da ABNT (NBR 14724, NBR 6024, NBR 6027, NBR 6023 e as normas de apresentação tabular), texto em preto e branco:
 
 - capa; sumário; lista de figuras e de tabelas;
 - folha A4, margens superior e esquerda 3 cm, inferior e direita 2 cm; Times New Roman 12; espaço 1,5;
@@ -9,7 +9,7 @@ técnico da ABNT (NBR 14724, NBR 6024, NBR 6027, NBR 6023 e as normas de apresen
   tabelas só com traços horizontais (topo, abaixo do cabeçalho, base);
 - equações numeradas à direita;
 - referências no fim (alinhadas à esquerda, espaço simples);
-- figuras convertidas para tons de cinza.
+- texto, títulos e tabelas em preto e branco; figuras, croquis e prints coloridos.
 
 HTML (impressão pelo navegador, que também gera o PDF quando não há LaTeX), LaTeX/PDF e Word .docx.
 As equações usam o subconjunto de LaTeX que o mathtext do matplotlib entende, para sair igual nos três formatos.
@@ -98,7 +98,7 @@ def _estrutura(doc):
 
 
 def _cinza_png(caminho):
-    """PNG em tons de cinza (bytes)."""
+    """PNG com fundo branco, em cores (bytes). Só o texto da memória é preto e branco."""
     try:
         from PIL import Image
         im = Image.open(caminho)
@@ -108,7 +108,7 @@ def _cinza_png(caminho):
             fundo.alpha_composite(im)
             im = fundo
         buf = io.BytesIO()
-        im.convert("L").save(buf, format="PNG")
+        im.convert("RGB").save(buf, format="PNG")
         return buf.getvalue()
     except Exception:  # noqa: BLE001
         return Path(caminho).read_bytes()
