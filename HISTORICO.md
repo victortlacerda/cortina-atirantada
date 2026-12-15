@@ -180,3 +180,8 @@ Ao rodar de novo o Cortina_matheus, a rodada 1 foi lida do disco, mas a rodada 2
 alternativas diferentes: as 8 já calculadas antes (alt_1L_704ae8 … alt_1L_6a8459) eram tratadas como
 "já vistas" e trocadas por outras. Agora só conta como vista a alternativa que passou nesta execução;
 as do histórico voltam à fila e são lidas do disco.
+
+## Abrir projeto de qualquer pasta (15/12/2026)
+A lista "Abrir projeto salvo" mostra os .json da pasta `projetos/` (e os exemplos); nada fica guardado no
+navegador. Novo botão "Abrir arquivo..." abre o explorador de arquivos para escolher um .json em qualquer
+pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.

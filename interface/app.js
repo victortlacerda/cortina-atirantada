@@ -417,6 +417,20 @@ async function iniciar() {
     if (p.erro) { alert(p.erro); return; }
     montarFormulario({ ...ESQ.padrao, ...p }); agendar();
   });
+  $("#bt-arquivo").addEventListener("click", () => $("#arq-projeto").click());
+  $("#arq-projeto").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    try {
+      const p = JSON.parse(await f.text());
+      if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("o arquivo não é um projeto");
+      delete p.plaxis_senha;
+      montarFormulario({ ...ESQ.padrao, ...p }); agendar();
+      sel.value = "";
+      alert(`Projeto "${p.nome || f.name}" carregado de ${f.name}. Para ele aparecer na lista, clique em Salvar projeto.`);
+    } catch (e) { alert("Não consegui ler " + f.name + ": " + e.message); }
+    ev.target.value = "";
+  });
   $("#bt-salvar").addEventListener("click", async () => {
     const r = await api("/api/salvar", coletar());
     alert(r.ok ? `Projeto salvo em ${r.arquivo}` : "Não foi possível salvar.");
