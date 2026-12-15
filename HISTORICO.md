@@ -174,3 +174,9 @@ Corrigido:
   e calculando as fases, lendo o Output, buscas do Slide), tempo decorrido, média por alternativa,
   estimativa do que falta e hora prevista do fim. Na etapa 2 mostra quantas alternativas faltam.
 - Se a janela do programa fechar, a página avisa e diz para rodar de novo (retoma do caso onde parou).
+
+## Retomada refazia a rodada 2 com outras alternativas (15/12/2026)
+Ao rodar de novo o Cortina_matheus, a rodada 1 foi lida do disco, mas a rodada 2 começou do zero com
+alternativas diferentes: as 8 já calculadas antes (alt_1L_704ae8 … alt_1L_6a8459) eram tratadas como
+"já vistas" e trocadas por outras. Agora só conta como vista a alternativa que passou nesta execução;
+as do histórico voltam à fila e são lidas do disco.

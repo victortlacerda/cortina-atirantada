@@ -230,7 +230,9 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                         gravar_json(pasta / "analisadas.json", analisadas)
                         if not v["aprovado"] and res.get("principal", True):
                             proximas += A.corrigir(item, v["motivos"], perfil, par, v.get("razao_carga"))
-                ja = vistos | {h["id_alt"] for h in analisadas}
+                # só o que já passou NESTA execução: na retomada, alternativas do histórico voltam à fila e são
+                # lidas do disco ("já calculado"), em vez de serem trocadas por outras ainda não calculadas
+                ja = set(vistos)
                 proximas = [x for x in {x["alt"]["id"]: x for x in proximas}.values() if x["alt"]["id"] not in ja]
                 if proximas:
                     A.deslocamento(proximas, perfil, par, kh, log=lambda *_: None)
