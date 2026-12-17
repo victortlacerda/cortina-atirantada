@@ -93,3 +93,15 @@ def qs_bulbo(metodo, perfil, z_cabeca, alfa, L_livre, L_bulbo, atr, n=10):
            "q_falconi": round(min(qs_falconi(n_spt(zm, m, atr)), atr.get("qs_max", 1e9)), 1),
            "q_costa": round(min(qs_costa_nunes(m["c"], m["phi"], sigma_r(sv, atr)), atr.get("qs_max", 1e9)), 1)}
     return sum(vals) / len(vals), det
+
+
+def qs_por_camada(metodo, perfil, z_cabeca, alfa, L_livre, L_bulbo, atr, n=40):
+    """q_s médio do trecho do bulbo dentro de cada camada: {índice da camada: (q_s médio, comprimento do trecho)}.
+    Usado na aderência 'Material Dependent' do Slide (um valor por solo)."""
+    a = math.radians(alfa)
+    acc = {}
+    for k in range(n):
+        z = z_cabeca + (L_livre + (k + 0.5) * L_bulbo / n) * math.sin(a)
+        m = perfil.mat(z)
+        acc.setdefault(m["i"], []).append(qs_ponto(metodo, m, perfil.sv(z), atr, z))
+    return {i: (sum(v) / len(v), L_bulbo * len(v) / n) for i, v in acc.items()}

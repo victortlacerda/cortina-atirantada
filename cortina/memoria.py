@@ -45,6 +45,8 @@ def _valor_campo(c, v):
         return ", ".join(br(x, 2) if isinstance(x, float) else str(x) for x in v)
     if c["tipo"] == "num":
         return br(v, 3).rstrip("0").rstrip(",") if isinstance(v, float) else str(v)
+    if c.get("rotulos") and v in c["rotulos"]:
+        return c["rotulos"][v]
     return str(v) if v not in (None, "") else "—"
 
 

@@ -44,7 +44,8 @@ def perguntar(programa, base=None):
             if c["g"] == gid and c["prog"] in ("ambos", programa):
                 atual = p.get(c["k"], c["padrao"])
                 if c["opcoes"]:
-                    c = dict(c, ajuda=(c["ajuda"] + " Opções: " + " | ".join(c["opcoes"])).strip())
+                    c = dict(c, ajuda=(c["ajuda"] + " Opções: " + " | ".join(o + (f" = {c['rotulos'][o]}" if (c.get("rotulos") or {}).get(o) else "")
+                                                         for o in c["opcoes"])).strip())
                 p[c["k"]] = _pergunta(c["rot"], c["un"], c["ajuda"], atual)
     return p
 

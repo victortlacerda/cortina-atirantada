@@ -57,7 +57,7 @@ function campoHTML(c, valor) {
   let inp;
   if (c.tipo === "opcao") {
     inp = el("select", { id: "f_" + c.k });
-    for (const o of c.opcoes) inp.append(el("option", { value: o }, o));
+    for (const o of c.opcoes) inp.append(el("option", { value: o }, (c.rotulos && c.rotulos[o]) || o));
     inp.value = valor;
   } else {
     inp = el("input", { id: "f_" + c.k, type: c.k.includes("senha") ? "password" : "text", value: valor ?? "" });

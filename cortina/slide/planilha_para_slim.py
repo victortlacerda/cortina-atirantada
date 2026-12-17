@@ -631,6 +631,8 @@ def gerar_sli(base, geo, materiais, metodos, busca=None):
         k = int(m.group(1))
         resto = m.group(0)
         resto = re.sub(r"wtable:\s*\S+", f"wtable: {wt}", resto)
+        if k in por_slot and por_slot[k].get("infinito"):       # Infinite Strength (gravado assim pelo Slide 6.0)
+            return f"  soil{k} = type: 3 uw: {fmt(por_slot[k]['gamma'])} withru: 0"
         if k in por_slot:
             mt = por_slot[k]
             resto = re.sub(r"c:\s*\S+", f"c: {fmt(mt['c'])}", resto, count=1)
@@ -638,7 +640,7 @@ def gerar_sli(base, geo, materiais, metodos, busca=None):
             resto = re.sub(r"uw:\s*\S+", f"uw: {fmt(mt['gamma'])}", resto, count=1)
         return resto
 
-    t = re.sub(r"(?m)^\s*soil(\d+) = type:.*$", linha_mat, t)
+    t = re.sub(r"(?m)^  soil(\d+) = type:.*$", linha_mat, t)
 
     def cor(m):
         k = int(m.group(1))

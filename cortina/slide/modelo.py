@@ -84,8 +84,21 @@ def montar_caso(p, item, der, ident, pess=False):
     volume = modelo.startswith("volume")
     larg = max(p["D_estaca"], LARGURA_ESPELHO_MIN) if volume else p["D_estaca"]
     tir = []
+    por_material = p.get("slide_aderencia", "").startswith("por material")
+    if por_material:
+        from .. import entrada as E
+        from .. import qs as QS
+        from ..perfil import Perfil
+        perf, atr = Perfil(p), E.parametros(p)["atrito"]
+        metodos = list(p["v_qs"]) if pess else [alt["qs"]]
     for li in r["linhas"]:
         qs = li["qs_pess"] if pess else li["qs"]
+        fs_b = 1.0 if p["slide_forca_tirante"] == "passiva" else p["FS_bulbo"]
+        bs_mat = None
+        if por_material:       # um valor de aderência por solo atravessado: π · D · q_s(solo) / FS_b
+            trechos = [QS.qs_por_camada(m, perf, li["z"], alt["alfa"], li["L_livre"], li["L_bulbo"], atr) for m in metodos]
+            bs_mat = {i + 1: round(math.pi * p["D_bulbo"] * min(t[i][0] for t in trechos if i in t) / fs_b, 3)
+                      for i in trechos[0]}
         T_aco = li["T_adm_aco"]
         bs_adm = math.pi * p["D_bulbo"] * qs / p["FS_bulbo"]
         if p["slide_forca_tirante"] == "passiva":    # capacidades últimas (Method B)
@@ -98,7 +111,8 @@ def montar_caso(p, item, der, ident, pess=False):
                     "L_bulbo": li["L_bulbo"], "s": alt["s"], "T_manual": li["T"], "T_adm_aco": T_aco,
                     "T_adm_bulbo": bs_adm * li["L_bulbo"], "qs": qs,
                     "slide": {"tipo": "grouted_tieback", "sp": alt["s"], "cap": round(cap, 2), "pc": round(cap, 2),
-                              "bs": round(bs, 3), "bl": li["L_bulbo"], "fa": p["slide_forca_tirante"]}})
+                              "bs": round(bs, 3), "bl": li["L_bulbo"], "fa": p["slide_forca_tirante"],
+                              "bs_mat": bs_mat}})
     q = p["q"]
     sob = {"x1": max(p["q_x1"], 0.0), "x2": min(p["q_x2"], xmax), "q": q} if q > 0 and p["q_x1"] < xmax else None
     return {"id": ident, "descricao": item.get("descricao", ""), "H": H, "contorno": (xmin, ymin, xmax, 0.0),
@@ -172,7 +186,7 @@ def linha_tipo(n, props):
     f = P.fmt
     if TIPO_SUPORTE[props["tipo"]] == 2:
         return (f"  anchor{n} = type: 2 fa: {FA[props['fa']]} sp: {f(props['sp'])} cap: {f(props['cap'])} pc: {f(props['pc'])} "
-                f"bst: 0 bs: {f(props['bs'])} bt: 0 bl: {f(props['bl'])} shear_cap_flag: 0 shear_cap: 0 "
+                f"bst: {1 if props.get('bs_mat') else 0} bs: {f(props['bs'])} bt: 0 bl: {f(props['bl'])} shear_cap_flag: 0 shear_cap: 0 "
                 f"comp_cap_flag: 0 comp_cap: 0")
     return (f"  anchor{n} = type: 6 fa: {FA[props['fa']]} sp: {f(props['sp'])} mpss: {f(props['mpss'])} "
             f"mpforcedirection: {int(props['direcao'])}")
@@ -271,6 +285,15 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
     sups = suportes(caso)
     linhas_tipo = {n: linha_tipo(n, s["props"]) for n, s in enumerate(sups, 1)}
     sli = re.sub(r"(?m)^  anchor(\d+) = type:.*$", lambda m: linhas_tipo.get(int(m.group(1)), m.group(0)), sli)
+    # aderência por material (Material Dependent): seção "bond strengths" logo depois de "anchor types"
+    sli = re.sub(r"(?ms)^bond strengths:\n.*?(?=^tension crack properties:)", "", sli)
+    blocos = [f"  anchor{n}:\n" + "\n".join(f"    soil{k} = {P.fmt(v)}" for k, v in sorted(s["props"]["bs_mat"].items()))
+              for n, s in enumerate(sups, 1) if s["props"].get("bs_mat")]
+    if blocos:
+        sli, nb = re.subn(r"(?m)^tension crack properties:", lambda m: "bond strengths:\n" + "\n".join(blocos)
+                          + "\n\ntension crack properties:", sli, count=1)
+        if nb != 1:
+            raise ErroModelo("modelo-base sem 'tension crack properties' para pôr a aderência por material")
     bloco_a = "anchors:\n" + "\n".join(linha_suporte(i, i, s["p1"], s["p2"]) for i, s in enumerate(sups, 1))
     sli = P.trocar_secao(sli, "anchors", bloco_a, "back analysis of support")
     sli = re.sub(r"(?m)^  Support (\d+)(    red:)",
@@ -287,7 +310,10 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
     mask = sum(v for k, _, v in P.METODOS if k in METODOS)
     reg.conferir("métodos (máscara)", mask, int(C._campo(sli, "methods")))
     for k, m in mats.items():
-        lin = re.search(rf"(?m)^\s*soil{m['slot']} = .*$", sli).group(0)
+        lin = re.search(rf"(?m)^  soil{m['slot']} = .*$", sli).group(0)
+        if m.get("infinito"):
+            reg.conferir(f"material {m['nome']}", "type: 3", re.search(r"type: \d+", lin).group(0))
+            continue
         lido = {c: float(re.search(rf"\b{c}:\s*(\S+)", lin).group(1)) for c in ("c", "phi", "uw")}
         reg.conferir(f"material {m['nome']}", {"c": m["c"], "phi": m["phi"], "uw": m["gamma"]}, lido)
     tipos, lidos = ler_suportes(sli)
@@ -297,7 +323,8 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
         pr, t = s["props"], tipos[l["tipo"]]
         esperado = {"type": TIPO_SUPORTE[pr["tipo"]], "fa": FA[pr["fa"]], "sp": pr["sp"]}
         if pr["tipo"] == "grouted_tieback":
-            esperado.update({"cap": pr["cap"], "pc": pr["pc"], "bs": pr["bs"], "bt": 0, "bl": pr["bl"]})
+            esperado.update({"cap": pr["cap"], "pc": pr["pc"], "bs": pr["bs"], "bt": 0, "bl": pr["bl"],
+                             "bst": 1 if pr.get("bs_mat") else 0})
         else:
             esperado.update({"mpss": pr["mpss"], "mpforcedirection": pr["direcao"]})
         reg.conferir(f"{s['nome']}: propriedades", esperado, {k: t.get(k) for k in esperado})
