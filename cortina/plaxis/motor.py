@@ -61,7 +61,8 @@ class MotorPlaxis:
     def premissas(self, p, der):
         return [
             ["Programa", "PLAXIS 2D (2024.2), deformação plana, elementos de 15 nós", "padrão dos pacotes anteriores"],
-            ["Contorno", "x de −max(2H; 15) a max(L_h + H; 3H; 30) m; fundo a H + ficha + max(H; 6) m",
+            ["Contorno (Model contour)", f"k = {br(p.get('plaxis_contorno_H', 3.5))}: x de −max(k·H; 15) a max(L_h + H; k·H; 30) m; "
+             "fundo a max(k·H; H + ficha + max(H; 6)) m",
              "afasta as bordas da cunha e dos bulbos"],
             ["Malha", p['malha'], "entrada"],
             ["Modelos de solo", ", ".join(E.MODELOS_SOLO[p["modelos_solo"]]), "entrada"],
@@ -134,7 +135,11 @@ def normalizar(res, p):
     out["delta_H_pct"] = out["u_max_mm"] / 10 / H if ux else None
     out["M_max"] = max(ms) * p["s_estaca"] if ms else None
     fin = fases[-1] if fases else {}
-    out["recalque_mm"] = max(abs(u) for u in fin["superficie"]["uy"]) * 1000 if fin.get("superficie") else None
+    # recalque = maior deslocamento para BAIXO (u_y < 0); levantamento = maior para CIMA (u_y > 0), informado à parte
+    uy = fin["superficie"]["uy"] if fin.get("superficie") else []
+    out["recalque_mm"] = max([-u for u in uy] + [0.0]) * 1000 if uy else None
+    out["levantamento_mm"] = max([u for u in uy] + [0.0]) * 1000 if uy else None
+    out["curva_msf"] = res.get("curva_msf")
     out["tirantes"] = []
     for t in caso["tirantes"]:
         fs_ = [abs(f["tirantes"][t["nome"]]) for f in fases if t["nome"] in f.get("tirantes", {})]
@@ -144,6 +149,15 @@ def normalizar(res, p):
         pw = fin["parede"]
         out["curva"] = {"z": [-y for y in pw["y"]], "u_mm": [-u * 1000 for u in pw["ux"]], "M": pw.get("M")}
     out["faltou"] = res.get("faltou", [])
+    out["avisos"] = []
     if out["faltou"]:
-        out["avisos"] = [f"{len(out['faltou'])} resultado(s) não lido(s) do Output (ver resultados.json)"]
+        out["avisos"].append(f"{len(out['faltou'])} resultado(s) não lido(s) do Output (ver resultados.json)")
+    cm = out["curva_msf"]
+    if cm and len(cm["msf"]) >= 4:
+        fim = cm["msf"][-3:]
+        if (max(fim) - min(fim)) / max(fim) > 0.01:
+            out["avisos"].append("curva ΣMsf × deslocamento sem patamar claro no fim da fase Safety: aumente os "
+                                 "passos (Max steps) e confira o FS")
+    elif out["FS"]:
+        out["avisos"].append("curva ΣMsf × deslocamento não lida: o patamar do FS não foi conferido")
     return out

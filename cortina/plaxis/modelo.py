@@ -18,11 +18,13 @@ from .api import ErroPlaxis, achar, ativar, definir, desativar, nome_de, objeto_
 
 # ---------------------------------------------------------------------- caso a partir do projeto
 def contorno(p, r, Lmax_h):
-    """Contorno adotado: x de −max(2H; 15) a max(L_h + H; 3H; 30); y de −(H + D + max(H; 6)) a 0."""
+    """Contorno adotado (k = múltiplo de H, padrão 3,5): x de −max(k·H; 15) a max(L_h + H; k·H; 30);
+    y de −max(k·H; H + D + max(H; 6)) a 0."""
     H, D = r["H"], r["D"]
-    xmin = -max(2 * H, 15.0)
-    xmax = max(Lmax_h + H, 3 * H, 30.0)
-    ymin = -(H + D + max(H, 6.0))
+    k = p.get("plaxis_contorno_H", 3.5)
+    xmin = -max(k * H, 15.0)
+    xmax = max(Lmax_h + H, k * H, 30.0)
+    ymin = -max(k * H, H + D + max(H, 6.0))
     return (round(xmin, 1), round(ymin, 1), round(xmax, 1), 0.0)
 
 
@@ -344,6 +346,9 @@ class CortinaPlaxis:
         fs = nova(f, f"F{n:02d}_safety", reset=True)
         definir(log, fs, "DeformCalcType", "Safety", ("CalculationType",))
         opcional(log, "passos safety", lambda: fs.Deform.setproperties("MaxSteps", self.max_passos))
+        # guarda os passos da Safety para a curva ΣMsf × deslocamento (Max number of steps stored)
+        opcional(log, "passos guardados safety", lambda: fs.setproperties("MaxStepsStored", 250),
+                 lambda: setattr(fs, "MaxStepsStored", 250))
         self.fases = fases
         self.nomes["fases"] = [i for i, _ in fases]
         return fases

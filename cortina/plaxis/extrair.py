@@ -103,6 +103,26 @@ class Extrator:
         return max(v, key=abs)
 
 
+def curva_msf(g_o, ex, caso, log):
+    """Curva ΣMsf × deslocamento total na fase Safety: um ponto por passo guardado (MaxStepsStored).
+    Ponto de controle: topo da estaca, no solo logo atrás dela. [não testado no PLAXIS real]"""
+    par = caso["parede"]
+    pt = (par["x"] + par.get("largura", 0.0) + 0.25, par["topo"] - 0.25)
+    seg = [f for f in g_o.Phases if str(valor(f.Identification)).split(" [")[0].strip().endswith("safety")]
+    if not seg:
+        return None
+    utot = ex.tipo("Soil", "Utot")
+    curva = {"ponto": pt, "msf": [], "u_mm": []}
+    for st in list(seg[-1].Steps):
+        msf = opcional(log, "ΣMsf do passo", lambda st=st: float(valor(st.Reached.SumMsf)),
+                       lambda st=st: float(valor(st.Info.SumMsf)))
+        u = opcional(log, "Utot do passo", lambda st=st: float(g_o.getsingleresult(st, utot, pt)))
+        if msf is not None and u is not None:
+            curva["msf"].append(msf)
+            curva["u_mm"].append(abs(u) * 1000)
+    return curva if curva["msf"] else None
+
+
 def _ordenar(d, chave):
     idx = sorted(range(len(d[chave])), key=lambda i: d[chave][i])
     return {k: [v[i] for i in idx] for k, v in d.items()}
@@ -154,6 +174,10 @@ def extrair_caso(s_i, g_i, senha, pasta, host="localhost"):
             if v is not None:
                 reg["bulbos"][t] = v
         saida["fases"].append(reg)
+    try:
+        saida["curva_msf"] = curva_msf(g_o, ex, caso, log)
+    except Exception as e:  # noqa: BLE001
+        saida["faltou"].append(f"curva ΣMsf: {str(e)[:200]}")
     saida["prints"] = exportar_prints(g_o, pasta, log)
     saida["log_api"] = log
     with open(os.path.join(pasta, "resultados.json"), "w", encoding="utf-8") as fh:

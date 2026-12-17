@@ -117,7 +117,11 @@ def analisar_metodo(caso, metodo, res):
         else:
             sit, fora = f"corta o BULBO a {br(d - t['L_livre'])} m do início", False
         F = b["F"] * t["s"] if b else None
-        tir.append({"nome": t["nome"], "T_max": F, "T_manual": t["T_manual"], "T_adm_aco": t["T_adm_aco"],
+        # o Slide (equilíbrio limite) não calcula a DEMANDA do tirante: a força que ele mostra é a mobilizada, igual
+        # à capacidade informada (mín. entre Tensile Capacity, Bond Strength · L_b e Plate Capacity). A demanda é a
+        # carga de projeto do cálculo manual (T_demanda); T_max fica vazio para não comparar a capacidade com ela mesma.
+        tir.append({"nome": t["nome"], "T_max": None, "T_slide": F, "T_demanda": t["T_manual"],
+                    "T_manual": t["T_manual"], "T_adm_aco": t["T_adm_aco"],
                     "T_adm_bulbo": t["T_adm_bulbo"], "bulbo_fora": fora, "situacao": sit})
     est = caso["estaca"]
     sup_est = None
@@ -272,7 +276,18 @@ class MotorSlide:
                         n["linhas_memoria"].append([f"FS por método, busca {busca.replace('_', ' ')}",
                                                     "; ".join(f"{k} {br(v, 3)}" for k, v in sorted(fs.items(), key=lambda x: x[1])),
                                                     "", "superfícies globais"])
+                passiva = p["slide_forca_tirante"] == "passiva"
                 for t in n["tirantes"]:
+                    cap = min(t["T_adm_aco"], t["T_adm_bulbo"])
+                    n["linhas_memoria"].append([
+                        f"Tirante {t['nome']}: demanda (carga de projeto do cálculo manual)", f"{br(t['T_demanda'], 1)} kN",
+                        f"≤ {br(cap, 1)} kN (capacidade admissível: menor entre aço e bulbo)",
+                        "ok" if t["T_demanda"] <= cap * 1.0001 else "NÃO"])
+                    if t.get("T_slide") is not None:
+                        n["linhas_memoria"].append([
+                            f"Tirante {t['nome']}: força no Slide (Support Force, mobilizada)", f"{br(t['T_slide'], 1)} kN",
+                            "capacidade " + ("última (Passive, Method B)" if passiva else "admissível (Active, Method A)"),
+                            "não é demanda"])
                     n["linhas_memoria"].append([f"Superfície × tirante {t['nome']}", t["situacao"], "bulbo fora",
                                                 "ok" if t["bulbo_fora"] else "NÃO"])
             if pess:

@@ -210,12 +210,29 @@ def plaxis(caso_dir: Path):
             ax.plot(s["x"], [u * 1000 for u in s["uy"]], color=EF.CORES[0], lw=1.3)
             ax.axhline(0, color="black", lw=0.5)
             ax.set_xlabel("distância da face (m)")
-            ax.set_ylabel("recalque (mm)")
+            ax.set_ylabel("u_y (mm): − recalque, + levantamento")
             ax.grid(True)
             fig.tight_layout()
             figs.append((_salvar(fig, pf / "plaxis_recalque.png"),
-                         f"Deslocamento vertical da superfície atrás da cortina na última fase ({fin['nome']})",
+                         f"Deslocamento vertical u_y da superfície atrás da cortina na última fase ({fin['nome']}): "
+                         "negativo é recalque, positivo é levantamento",
                          "PLAXIS 2D, resultados lidos do Output"))
+    cm = res.get("curva_msf")
+    if cm and cm.get("msf"):
+        fig, ax = plt.subplots(figsize=(8, 4))
+        ax.plot(cm["u_mm"], cm["msf"], color=EF.CORES[0], marker="o", ms=2.5, lw=1.2)
+        fs = max(cm["msf"])
+        ax.axhline(fs, color=EF.CORES[1], lw=0.8, ls="--")
+        ax.text(min(cm["u_mm"]), fs, f"  patamar ΣMsf = {br(fs, 3)}", va="bottom", fontsize=8)
+        ax.set_xlabel(f"deslocamento total |u| no ponto de controle (mm), x = {br(cm['ponto'][0], 2)} m, "
+                      f"y = {br(cm['ponto'][1], 2)} m")
+        ax.set_ylabel("ΣMsf")
+        ax.grid(True)
+        fig.tight_layout()
+        figs.append((_salvar(fig, pf / "plaxis_curva_msf.png"),
+                     "Curva ΣMsf × deslocamento da fase Safety (redução de c-φ). O FS é o ΣMsf do patamar: os "
+                     "deslocamentos crescem sem que ΣMsf suba. Sem patamar, o FS não está confirmado.",
+                     "PLAXIS 2D, passos da fase Safety lidos do Output"))
     (caso_dir / "figuras.json").write_text(json.dumps(figs, ensure_ascii=False, indent=1), encoding="utf-8")
     return figs
 

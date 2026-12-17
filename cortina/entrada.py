@@ -187,6 +187,10 @@ CAMPOS = [
     C("fator_aparente", "empuxo", "Fator do diagrama aparente", "", 1.3,
       "Empuxo total de projeto = fator · empuxo ativo de Rankine, distribuído como retângulo (diagrama aparente de "
       "Terzaghi e Peck para cortinas com várias linhas de apoio)."),
+    C("fator_carga_inicial", "empuxo", "Fator de carga inicial da triagem", "", 1.0,
+      "Multiplica a carga de projeto de cada linha (já com o fator do diagrama aparente) em todas as alternativas da "
+      "triagem. 1,00 = sem majoração extra; 1,25 a 1,30 cobre forças do PLAXIS maiores que as do cálculo manual nas "
+      "linhas de baixo.", minimo=1.0, maximo=2.0),
     C("FS_passivo", "empuxo", "FS do empuxo passivo na ficha", "", 1.5,
       "O empuxo passivo na frente da ficha é dividido por este fator no cálculo da ficha (apoio livre)."),
     C("ficha_min", "empuxo", "Ficha mínima", "m", 3.0, "Ficha (trecho da estaca abaixo do fundo) mínima, mesmo que o cálculo peça menos."),
@@ -266,8 +270,13 @@ CAMPOS = [
       "PLAXIS: redução de c-φ (ΣMsf). Slide: menor FS entre Spencer e GLE/Morgenstern-Price nas superfícies globais."),
     C("delta_H_max_pct", "criterios", "Deslocamento horizontal máximo / H (|u_x| da Plate no PLAXIS)", "%", 0.30,
       "Deslocamento horizontal máximo da cortina dividido pela altura escavada (0,2 a 0,5 % é usual)."),
-    C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina (u_y no PLAXIS)", "mm", 25.0,
-      "Recalque do terreno atrás da cortina calculado pelo PLAXIS.", prog="plaxis"),
+    C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina (u_y para baixo no PLAXIS)", "mm", 25.0,
+      "Recalque do terreno atrás da cortina calculado pelo PLAXIS: só o deslocamento vertical para baixo. O "
+      "levantamento (u_y para cima) aparece à parte na memória e não reprova.", prog="plaxis"),
+    C("pareto_max", "criterios", "Máximo de alternativas na rodada 1 (pontos de Pareto)", "", 20,
+      "Na rodada 1 vão para o programa todos os pontos da fronteira de Pareto custo × robustez (mais as escolhas "
+      "obrigatórias: extremos, casos comparados e um por número de linhas), até este limite. Se a fronteira for "
+      "menor, vale 'Alternativas por rodada'.", "int"),
     C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
       "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
     C("rodadas", "criterios", "Rodadas", "", 2,
@@ -296,7 +305,11 @@ CAMPOS = [
     C("modelos_solo", "plaxis", "Modelos constitutivos (Material model do solo no PLAXIS)", "", "MC",
       "MC (Mohr-Coulomb), HS (Hardening Soil) ou os dois (cada alternativa roda nos dois; HS dobra o tempo).",
       "opcao", prog="plaxis", opcoes=list(MODELOS_SOLO), rotulos={"MC": "MC (Mohr-Coulomb)", "HS": "HS (Hardening Soil)", "MC e HS": "MC e HS (roda os dois)"}),
-    C("malha", "plaxis", "Malha (Element distribution do Mesh no PLAXIS)", "", "medium (0,05)",
+    C("plaxis_contorno_H", "plaxis", "Contorno do modelo (Model contour no PLAXIS), em múltiplos de H", "× H", 3.5,
+      "Distância do contorno esquerdo à face e profundidade do fundo do modelo: k · H (com mínimos de 15 m à esquerda "
+      "e H + D + 6 m no fundo). Contorno curto prende o mecanismo de ruptura e superestima o FS (ΣMsf).",
+      prog="plaxis", minimo=2.0, maximo=6.0),
+    C("malha", "plaxis", "Malha (Element distribution do Mesh no PLAXIS)", "", "fine (0,035)",
       "Distribuição dos elementos do PLAXIS. Mais fina = mais precisa e mais lenta.", "opcao", prog="plaxis",
       opcoes=list(MALHAS)),
     C("hs_fator_Eoed", "plaxis", "HS: Eoed,ref / E50,ref (Hardening Soil no PLAXIS)", "", 1.0, "Hardening Soil: E50,ref = E da camada.", prog="plaxis"),
@@ -660,7 +673,7 @@ def derivados(p):
 def parametros(p):
     """Dicionário usado pelo cálculo manual e pela otimização (mesmos nomes dos pacotes anteriores)."""
     _, d = derivados(p)
-    par = {k: p[k] for k in ("fator_aparente", "FS_passivo", "FS_bulbo", "D_bulbo", "cord_min", "cord_max",
+    par = {k: p[k] for k in ("fator_aparente", "fator_carga_inicial", "FS_passivo", "FS_bulbo", "D_bulbo", "cord_min", "cord_max",
                              "bulbo_min", "bulbo_max", "livre_min", "folga_cunha_abs", "folga_cunha_H", "vao_min_fundo",
                              "vao_max_fundo", "vao_max_fundo_1linha", "vao_min", "ficha_min", "ficha_max",
                              "passo_ficha", "passo_comprimento", "escavar_abaixo", "D_estaca", "s_estaca",

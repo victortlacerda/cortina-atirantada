@@ -26,7 +26,10 @@ from .entrada import CHAVES_VARIAR
 def ident(alt):
     # "aco" só entra no id quando não é cordoalha: os ids das alternativas com cordoalha não mudam
     chaves = [k for k in CHAVES_VARIAR if k != "aco" or alt.get("aco", "cordoalha") != "cordoalha"]
-    txt = json.dumps({k: alt.get(k) for k in chaves + ["fator_carga"]}, sort_keys=True)
+    d = {k: alt.get(k) for k in chaves + ["fator_carga"]}
+    if alt.get("fator_linhas"):
+        d["fator_linhas"] = alt["fator_linhas"]
+    txt = json.dumps(d, sort_keys=True)
     return f"alt_{int(alt['n_linhas'])}L_{hashlib.md5(txt.encode()).hexdigest()[:6]}"
 
 
@@ -40,13 +43,19 @@ def descrever(alt, r):
             f"ficha {r['D']:.1f} m | {lin}")
 
 
+ESTATISTICA_TRIAGEM = {}
+
+
 def triagem(perfil, grade, par, log=print):
     vistos, saida, total = set(), [], 0
+    descartes, repetidas = {}, 0
     for valores in itertools.product(*[grade[k] for k in CHAVES_VARIAR]):
         alt = dict(zip(CHAVES_VARIAR, valores))
         alt["n_linhas"] = int(alt["n_linhas"])
         alt["cord_extra"] = int(alt["cord_extra"])
         alt["viga_topo"] = int(alt["viga_topo"])
+        if par.get("fator_carga_inicial", 1.0) != 1.0:
+            alt["fator_carga"] = par["fator_carga_inicial"]
         if alt["n_linhas"] == 1:
             alt["vao"] = 0.0
             if alt["viga_topo"] == 2:       # só a linha da viga: z1 não importa
@@ -55,14 +64,22 @@ def triagem(perfil, grade, par, log=print):
             alt["vao"] = 0.0                # linha da viga + uma linha abaixo: o vão da lista não entra
         chave = tuple(str(alt[k]) for k in CHAVES_VARIAR)
         if chave in vistos:
+            repetidas += 1
             continue
         vistos.add(chave)
         total += 1
+        M.DESCARTE["motivo"] = None
         r = M.avaliar(perfil, alt, par)
         if r is None:
+            mot = M.DESCARTE["motivo"] or "não fecha"
+            descartes[mot] = descartes.get(mot, 0) + 1
             continue
         alt["id"] = ident(alt)
         saida.append({"alt": alt, "manual": r})
+    ESTATISTICA_TRIAGEM.clear()
+    ESTATISTICA_TRIAGEM.update({"total": total, "repetidas": repetidas, "descartes": descartes,
+                                "fecham": len(saida), "sem_alerta": sum(1 for x in saida if x["manual"]["ok"]),
+                                "listas": {k: list(grade[k]) for k in CHAVES_VARIAR}})
     log(f"Triagem: {total} combinações; {len(saida)} fecham no cálculo manual; "
         f"{sum(1 for x in saida if x['manual']['ok'])} sem alerta de momento.")
     return saida, total
@@ -107,6 +124,12 @@ def _ok_viga(x, crit_delta):
     return w is None or crit_delta is None or w["delta_H_pct"] <= crit_delta * 1.5
 
 
+def n_pareto(itens, crit_delta=None):
+    """Quantos pontos tem a fronteira de Pareto das alternativas que fecham (as que passam no filtro da viga)."""
+    ok = [x for x in itens if x["manual"]["ok"] and _ok_viga(x, crit_delta)] or [x for x in itens if x["manual"]["ok"]]
+    return len(pareto(ok))
+
+
 def selecionar(itens, n_max, ja=(), assinatura=None, crit_delta=None):
     """assinatura(x): o que o programa enxerga (alternativas iguais para ele não rodam duas vezes)."""
     ok = [x for x in itens if x["manual"]["ok"] and x["alt"]["id"] not in ja and _ok_viga(x, crit_delta)]
@@ -143,25 +166,36 @@ def selecionar(itens, n_max, ja=(), assinatura=None, crit_delta=None):
         f_n = pareto([x for x in ok if x["alt"]["n_linhas"] == n])
         if f_n:
             pega(f_n[0])
-            pega(min(f_n, key=lambda x: x["manual"]["custo"]["total"] / x["manual"]["robustez"]))
+    # pontos da fronteira de Pareto: todos, se couberem; senão, espalhados ao longo dela
     resto = n_max - len(escolhidos)
-    if resto > 0 and len(front) > 2:
+    if resto >= len(front):
+        for x in front:
+            pega(x)
+    elif resto > 0 and len(front) > 2:
         passo = max(len(front) / (resto + 1), 1)
         for k in range(1, resto + 1):
             pega(front[min(int(round(k * passo)), len(front) - 1)])
+    for n in sorted({x["alt"]["n_linhas"] for x in ok}):
+        f_n = pareto([x for x in ok if x["alt"]["n_linhas"] == n])
+        if f_n:
+            pega(min(f_n, key=lambda x: x["manual"]["custo"]["total"] / x["manual"]["robustez"]))
     for x in sorted(ok, key=lambda x: x["manual"]["custo"]["total"]):
         pega(x)
     return list(escolhidos.values())
 
 
-def corrigir(item, motivos, perfil, par, razao_carga=None):
-    """Versões corrigidas de uma alternativa reprovada (para a rodada seguinte)."""
+def corrigir(item, motivos, perfil, par, razao_carga=None, razoes_linhas=None):
+    """Versões corrigidas de uma alternativa reprovada (para a rodada seguinte).
+    razoes_linhas: força do programa / força manual de cada linha (PLAXIS); cada linha é corrigida com a sua."""
     alt = item["alt"]
     novas = []
+    fl_atual = alt.get("fator_linhas")
 
     def tenta(**mud):
         a = {k: alt[k] for k in CHAVES_VARIAR}
         a["fator_carga"] = alt.get("fator_carga", 1.0)
+        if fl_atual:
+            a["fator_linhas"] = list(fl_atual)
         a.update(mud)
         r = M.avaliar(perfil, a, par)
         if r is not None:
@@ -170,19 +204,27 @@ def corrigir(item, motivos, perfil, par, razao_carga=None):
             novas.append({"alt": a, "manual": r})
 
     fc = alt.get("fator_carga", 1.0)
-    if any(m.startswith(("aço", "bulbo")) for m in motivos) and razao_carga:
-        fc = math.ceil(fc * razao_carga * 20) / 20
+    fl = fl_atual
+    if any(m.startswith(("aço", "bulbo")) for m in motivos):
+        n = int(alt["n_linhas"])
+        if razoes_linhas and len(razoes_linhas) == n:
+            # cada linha com a sua força do programa (só sobe: a linha que o programa aliviou fica como está)
+            base = fl_atual or [1.0] * n
+            fl = [math.ceil(b * max(r or 1.0, 1.0) * 20) / 20 for b, r in zip(base, razoes_linhas)]
+        elif razao_carga:
+            fc = math.ceil(fc * razao_carga * 20) / 20
+    mudou = fc != alt.get("fator_carga", 1.0) or fl != fl_atual
     if any(m in motivos for m in ("FS", "deslocamento", "recalque")):
-        tenta(fator_carga=fc, folga_ficha=alt["folga_ficha"] + 1.5)
-        tenta(fator_carga=fc, folga_livre=alt["folga_livre"] + 2.0)
-        tenta(fator_carga=fc, folga_ficha=alt["folga_ficha"] + 1.0, folga_livre=alt["folga_livre"] + 1.0)
-    elif fc != alt.get("fator_carga", 1.0):
-        tenta(fator_carga=fc)
+        tenta(fator_carga=fc, fator_linhas=fl, folga_ficha=alt["folga_ficha"] + 1.5)
+        tenta(fator_carga=fc, fator_linhas=fl, folga_livre=alt["folga_livre"] + 2.0)
+        tenta(fator_carga=fc, fator_linhas=fl, folga_ficha=alt["folga_ficha"] + 1.0, folga_livre=alt["folga_livre"] + 1.0)
+    elif mudou:
+        tenta(fator_carga=fc, fator_linhas=fl)
     if any(m.startswith("bulbo") and "cortado" in m for m in motivos):
         tenta(folga_livre=alt["folga_livre"] + 2.0)
         tenta(folga_livre=alt["folga_livre"] + 3.0)
     if ("momento" in motivos or "deslocamento" in motivos) and alt["n_linhas"] < 6:
-        tenta(fator_carga=fc, n_linhas=alt["n_linhas"] + 1, vao=alt["vao"] or 2.5)
+        tenta(fator_carga=max(fc, max(fl or [1.0])), fator_linhas=None, n_linhas=alt["n_linhas"] + 1, vao=alt["vao"] or 2.5)
     return novas
 
 

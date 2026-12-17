@@ -73,6 +73,7 @@ def verificar(res, item, p, par):
     v["M_max"] = res.get("M_max") if res.get("M_max") is not None else w.get("M_max_estaca")
     v["M_fonte"] = "programa" if res.get("M_max") is not None else "viga sobre apoio elástico"
     v["recalque_mm"] = res.get("recalque_mm")
+    v["levantamento_mm"] = res.get("levantamento_mm")
     v["tirantes"] = res.get("tirantes") or []
     if v["FS"] is None:
         v["motivos"].append("sem FS")
@@ -85,6 +86,8 @@ def verificar(res, item, p, par):
     if par.get("M_Rd_estaca") and v["M_max"] and v["M_max"] > par["M_Rd_estaca"]:
         v["motivos"].append("momento")
     razoes = []
+    v["razoes_linhas"] = [(t["T_max"] / t["T_manual"]) if t.get("T_max") and t.get("T_manual") else None
+                          for t in v["tirantes"]]
     for t in v["tirantes"]:
         if t.get("T_max") is None:
             continue
@@ -104,8 +107,9 @@ def verificar(res, item, p, par):
     if v["delta_H_pct"]:
         m.append(p["delta_H_max_pct"] / v["delta_H_pct"])
     for t in v["tirantes"]:
-        if t.get("T_max"):
-            m.append(min(t["T_adm_aco"], t["T_adm_bulbo"]) / t["T_max"])
+        T = t.get("T_max") or t.get("T_demanda")      # Slide: demanda = carga de projeto (ele não calcula a força)
+        if T:
+            m.append(min(t["T_adm_aco"], t["T_adm_bulbo"]) / T)
     if v["M_max"] and par.get("M_Rd_estaca"):
         m.append(par["M_Rd_estaca"] / v["M_max"])
     v["margem_min"] = round(min(m), 3) if m else None
@@ -193,7 +197,11 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
         motor.abrir(p, log)
         tempos = []
         try:
-            fila = A.selecionar(itens, p["n_software"], assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
+            n1 = max(p["n_software"], min(A.n_pareto(itens, p["delta_H_max_pct"]), p.get("pareto_max", 20)))
+            fila = A.selecionar(itens, n1, assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
+            if n1 > p["n_software"]:
+                log(f"Rodada 1 com {len(fila)} alternativa(s): a fronteira de Pareto tem mais pontos que "
+                    f"'Alternativas por rodada' ({p['n_software']}).")
             vistos = set()
             for rodada in range(1, p["rodadas"] + 1):
                 if not fila:
@@ -229,11 +237,22 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                         feitos[res["id"]] = reg
                         gravar_json(pasta / "analisadas.json", analisadas)
                         if not v["aprovado"] and res.get("principal", True):
-                            proximas += A.corrigir(item, v["motivos"], perfil, par, v.get("razao_carga"))
+                            proximas += A.corrigir(item, v["motivos"], perfil, par, v.get("razao_carga"),
+                                                           v.get("razoes_linhas"))
                 # só o que já passou NESTA execução: na retomada, alternativas do histórico voltam à fila e são
                 # lidas do disco ("já calculado"), em vez de serem trocadas por outras ainda não calculadas
                 ja = set(vistos)
                 proximas = [x for x in {x["alt"]["id"]: x for x in proximas}.values() if x["alt"]["id"] not in ja]
+                # geometria repetida (o que o programa enxerga igual a uma já calculada ou já na fila): pula
+                geo_vistas, unicas = {motor.assinatura(por_id[i]) for i in ja if i in por_id}, []
+                for x in proximas:
+                    g = motor.assinatura(x)
+                    if g in geo_vistas:
+                        log(f"    {x['alt']['id']}: mesma geometria de uma alternativa já calculada; pulada")
+                        continue
+                    geo_vistas.add(g)
+                    unicas.append(x)
+                proximas = unicas
                 if proximas:
                     A.deslocamento(proximas, perfil, par, kh, log=lambda *_: None)
                     for x in proximas:

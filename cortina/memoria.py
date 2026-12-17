@@ -132,6 +132,66 @@ def secao_adotados(doc, adot, motor, p, der):
         doc.tab(["Item", "Valor adotado", "Origem"], motor.premissas(p, der))
 
 
+ROT_VARIAR = {"n_linhas": "Número de linhas", "z1": "Profundidade da 1.ª linha z₁ (m)", "vao": "Vão vertical entre linhas (m)",
+              "s": "Espaçamento horizontal s (m)", "alfa": "Inclinação α (°)", "qs": "Método do q_s",
+              "folga_livre": "Folga no trecho livre (m)", "folga_bulbo": "Folga no bulbo (m)",
+              "cord_extra": "Cordoalhas ou bitolas extras", "f_protensao": "Protensão / carga de projeto",
+              "folga_ficha": "Folga na ficha (m)", "viga_topo": "Viga de coroamento", "aco": "Aço do tirante"}
+VIGA_TXT = {0: "sem viga", 1: "com viga, 1.ª linha abaixo", 2: "com viga, 1.ª linha na viga"}
+
+
+def secao_triagem_passos(doc, p, par, programa):
+    """Passo a passo da triagem: o que varia, quantas combinações, a conta de cada uma e por que foram descartadas."""
+    from .alternativas import ESTATISTICA_TRIAGEM as st
+    from . import qs as QS
+    if not st:
+        return
+    doc.h(2, "5.1 O que a triagem varia")
+    doc.p("Cada combinação das listas abaixo (seção 2." + str(secao_variar(p, programa)) + ") é uma alternativa. "
+          "O número de combinações é o produto dos tamanhos das listas, menos as repetidas (por exemplo, com 1 linha "
+          "o vão não importa).")
+    rows = []
+    for k, vals in st["listas"].items():
+        if k == "viga_topo":
+            txt = [VIGA_TXT.get(int(v), str(v)) for v in vals]
+        elif k == "qs":
+            txt = [QS.rotulo(v) for v in vals]
+        else:
+            txt = [(br(v, 2).rstrip("0").rstrip(",") if isinstance(v, float) else str(v)) for v in vals]
+        rows.append([ROT_VARIAR.get(k, k), "; ".join(txt), len(vals)])
+    doc.tab(["Parâmetro", "Valores estudados", "Quantidade"], rows)
+    doc.p(f"Combinações distintas: **{st['total']}** ({st['repetidas']} repetidas ignoradas). Fecham no cálculo "
+          f"manual: **{st['fecham']}**; sem alerta de momento: **{st['sem_alerta']}**. Fator de carga inicial: "
+          f"{br(par.get('fator_carga_inicial', 1.0), 2)}.")
+    doc.h(2, "5.2 Conta feita em cada combinação")
+    doc.lista([
+        "**1. Empuxo.** Tensões verticais efetivas e empuxo ativo de Rankine camada a camada (seção 4), mais a água: "
+        "P_a = ∫ σ_a dz e P_w = ∫ u dz de 0 a H.",
+        f"**2. Diagrama aparente.** p_a = (f_ap · P_a + P_w) / H, com f_ap = {br(par['fator_aparente'], 2)}.",
+        "**3. Carga de cada linha.** T_h = p_a × altura de influência (metade do vão acima até metade do vão abaixo); "
+        "no eixo do tirante, T = T_h · s / cos α · fator de carga.",
+        "**4. Aço.** Cordoalha: n = máx(⌈T / T_adm,1⌉; mínimo) + extras. Barra: a de menor carga de trabalho do "
+        "catálogo que atende T (mais as bitolas extras). Descarta se passar do máximo.",
+        "**5. Trecho livre.** Comprimento até a cunha de Rankine (θ = 45° + φ_médio/2) mais a folga da cunha, com o "
+        "mínimo da norma, mais a folga da lista; arredondado ao passo de comprimento.",
+        "**6. Bulbo.** L_b = T · FS_b / (π · D · q_s) + folga, com q_s pela correlação escolhida ao longo do bulbo "
+        "(iterado, porque o q_s muda com L_b). Descarta se passar do bulbo máximo.",
+        "**7. Ficha.** Apoio livre abaixo da última linha: menor ficha com momento passivo / FS_p ≥ momento ativo, "
+        "mais a folga da lista, com o mínimo e o máximo do projeto. Descarta se não fechar ou passar do máximo.",
+        "**8. Momento.** Maior entre o balanço acima da 1.ª linha, o vão (p_a · vão² / 10) e o trecho abaixo da "
+        "última linha; comparado ao M_Rd da estaca (alerta).",
+        "**9. Robustez.** Menor margem entre tirantes (com o q_s pessimista), ficha e momento, mais um bônus pelas folgas.",
+        "**10. Custo** por metro de cortina (seção de custo de cada alternativa).",
+        "**11. Deslocamento.** Viga sobre apoio elástico para as alternativas que fecham (seção 6).",
+        "**12. Seleção.** Fronteira de Pareto custo × robustez; os pontos dela vão para o programa (até o limite "
+        f"da rodada 1, {p.get('pareto_max', 20)}), mais os extremos, os casos comparados e um por número de linhas."])
+    if st["descartes"]:
+        doc.h(2, "5.3 Combinações descartadas, por motivo")
+        doc.tab(["Motivo", "Combinações"], [[m, n] for m, n in sorted(st["descartes"].items(), key=lambda x: -x[1])]
+                + [["Total descartado", sum(st["descartes"].values())]])
+    doc.h(2, "5.4 Fronteira de Pareto")
+
+
 def secao_tensoes(doc, perfil, p):
     doc.h(1, "4. Tensões e empuxos atrás da cortina")
     zs = sorted({0.0, p["H"]} | {c["z_base"] for c in perfil.camadas[:-1] if c["z_base"] < p["H"] + p["ficha_max"]}
@@ -298,8 +358,11 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     doc.eq(r"T = \frac{T_h \cdot s}{\cos\alpha} = \frac{" + f"{L(l0['Th_kN_m'], 1)} \\cdot {L(alt['s'])}}}"
            + f"{{\\cos {L(alt['alfa'], 0)}^\\circ}} = {L(l0['T'], 1)}\\ \\text{{kN}}")
     doc.tab(["Linha", "Influência (m)", "Altura (m)", "T_h (kN/m)", "T = T_h · s / cos α (kN)"], rows,
-            "Fator de carga " + br(alt.get("fator_carga", 1.0)) + (" (corrigido pelo resultado do programa)"
-                                                                     if alt.get("fator_carga", 1.0) != 1.0 else ""))
+            "Fator de carga " + br(alt.get("fator_carga", 1.0))
+            + (" (fator inicial da triagem ou corrigido pelo resultado do programa)" if alt.get("fator_carga", 1.0) != 1.0 else "")
+            + ("; fator por linha, corrigido com a força de cada linha no programa: "
+               + ", ".join(f"{li['nome']} × {br(f, 2)}" for li, f in zip(r["linhas"], alt["fator_linhas"]))
+               if alt.get("fator_linhas") else ""))
     doc.h(2, f"{num}.3 Aço")
     rot_cap = "T_adm aço (kN) (tensile capacity no Slide)" if programa == "slide" else "T_adm aço (kN)"
     if alt.get("aco") == "barra":
@@ -390,8 +453,11 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
                   ["Momento na estaca", f"{br(v['M_max'], 0)} kN·m ({v['M_fonte']})",
                    f"≤ {br(p['M_Rd'], 0)}" if p["M_Rd"] else "não verificado", "ok" if "momento" not in v["motivos"] else "NÃO"]]
         if v.get("recalque_mm") is not None:
-            linhas.append(["Recalque atrás da cortina", f"{br(v['recalque_mm'], 1)} mm", f"≤ {br(p['recalque_max_mm'], 0)} mm",
-                           "ok" if "recalque" not in v["motivos"] else "NÃO"])
+            linhas.append(["Recalque atrás da cortina (u_y para baixo no PLAXIS)", f"{br(v['recalque_mm'], 1)} mm",
+                           f"≤ {br(p['recalque_max_mm'], 0)} mm", "ok" if "recalque" not in v["motivos"] else "NÃO"])
+        if v.get("levantamento_mm"):
+            linhas.append(["Levantamento atrás da cortina (u_y para cima no PLAXIS)", f"{br(v['levantamento_mm'], 1)} mm",
+                           "informativo", "—"])
         for t in v["tirantes"]:
             if t.get("T_max") is not None:
                 linhas.append([f"Força no tirante {t['nome']}", f"{br(t['T_max'], 1)} kN",
@@ -494,6 +560,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     secao_tensoes(doc, perfil, p)
     doc.h(1, "5. Triagem")
     from .alternativas import pareto
+    secao_triagem_passos(doc, p, par, programa)
     front = pareto([x for x in itens if x["manual"]["ok"]])
     doc.p(f"{len(itens)} alternativas fecham. Fronteira de Pareto custo × robustez com {len(front)} alternativas "
           "(robustez = menor margem entre tirantes com o q_s pessimista, ficha e momento, mais um bônus pelas folgas):")
