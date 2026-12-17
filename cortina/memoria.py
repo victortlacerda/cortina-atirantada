@@ -76,7 +76,8 @@ def secao_entradas(doc, p, programa):
                 sub(titulo)
                 doc.tab(["Profundidade (m)", "N_SPT"], [[br(s["prof"]), br(s["N"], 0)] for s in p["sondagem"]])
             continue
-        campos = [c for c in E.CAMPOS if c["g"] == gid and c["k"] in p and c["prog"] in ("ambos", programa)]
+        campos = [c for c in E.CAMPOS if c["g"] == gid and c["k"] in p and c["prog"] in ("ambos", programa)
+                  and E.visivel(c, p)]
         if not campos:
             continue
         sub(titulo)

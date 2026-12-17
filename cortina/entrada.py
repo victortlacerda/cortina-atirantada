@@ -85,14 +85,25 @@ def barras_catalogo():
     return vistos
 
 
-AUTO_BARRA = "automática: a de menor carga de trabalho que atende"
-TODAS_FAMILIAS = "todas as do catálogo"
+AUTO_TODAS = "automática, em todo o catálogo"
+AUTO_FAM = "automática, só "          # + fabricante / aço
+FIXA = "fixa: "                       # + fabricante · bitola
 
 
-def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minimo=None, maximo=None, livre=False):
-    """tipo 'lista' com opcoes: caixas de marcar na interface; livre=True aceita também valores digitados."""
+def opcoes_barra():
+    return [AUTO_TODAS] + [AUTO_FAM + f for f in familias_barra()] + [FIXA + b for b in barras_catalogo()]
+
+
+def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minimo=None, maximo=None, livre=False,
+      se=None):
+    """tipo 'lista' com opcoes: caixas de marcar na interface; livre=True aceita também valores digitados.
+    se={campo: [valores]}: o campo só aparece (e só vai para a memória) quando o outro campo tem um desses valores."""
     return {"k": k, "g": g, "rot": rot, "un": un, "padrao": padrao, "ajuda": ajuda, "tipo": tipo, "prog": prog,
-            "opcoes": opcoes, "min": minimo, "max": maximo, "livre": livre}
+            "opcoes": opcoes, "min": minimo, "max": maximo, "livre": livre, "se": se}
+
+
+def visivel(c, p):
+    return all(p.get(k) in vs for k, vs in (c.get("se") or {}).items())
 
 
 CAMPOS = [
@@ -189,22 +200,22 @@ CAMPOS = [
       "'cordoalha': n cordoalhas por tirante (n calculado). 'barra': uma barra do catálogo por tirante. "
       "'comparar cordoalha e barra': gera as duas famílias e mostra lado a lado na memória.", "opcao",
       opcoes=["cordoalha", "barra", "comparar cordoalha e barra"]),
-    C("cordoalha", "tirante", "Cordoalha", "", "12,7 mm CP-190 RB", "Tipo de cordoalha dos tirantes.", "opcao",
-      opcoes=list(CORDOALHAS)),
-    C("E_aco", "tirante", "Módulo do aço da cordoalha", "GPa", 195.0, "Rigidez do trecho livre (EA)."),
-    C("barra_familia", "tirante", "Barra: fabricante / aço", "", TODAS_FAMILIAS,
-      "Com barra e escolha automática, o programa procura só nesta família (ou em todas). Para cada tirante ele "
-      "escolhe a barra com a MENOR carga de trabalho que atende a carga de projeto (a mais próxima da necessária); "
-      "no empate, a mais leve. Veja o catálogo no botão 'Tabela de tirantes'.", "opcao",
-      opcoes=[TODAS_FAMILIAS] + familias_barra()),
-    C("barra_bitola", "tirante", "Barra: escolher uma barra específica", "", AUTO_BARRA,
-      "Deixe em automática para o programa escolher a barra de cada tirante. Se escolher uma barra, todos os "
-      "tirantes usam ela; alternativas cuja carga passa da carga de trabalho dela são descartadas.", "opcao",
-      opcoes=[AUTO_BARRA] + barras_catalogo()),
+    C("cordoalha", "tirante", "Cordoalha", "", "12,7 mm CP-190 RB", "Só com cordoalha: diâmetro da cordoalha. O programa calcula quantas cordoalhas cada tirante precisa "
+      "(n = carga / T_adm de uma cordoalha), por isso a cordoalha é escolhida aqui e não no catálogo, que só traz "
+      "feixes prontos de 6 a 12 cordoalhas.", "opcao",
+      opcoes=list(CORDOALHAS), se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
+    C("E_aco", "tirante", "Módulo do aço da cordoalha", "GPa", 195.0, "Só com cordoalha. Entra na rigidez do trecho livre (EA = n · E · A). Cordoalha CP-190 RB: 195 GPa "
+      "(NBR 7483); a barra usa o módulo próprio, abaixo.", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
+    C("barra_escolha", "tirante", "Barra: como escolher", "", AUTO_TODAS,
+      "Automática: para cada tirante o programa escolhe a barra de MENOR carga de trabalho que atende a carga de "
+      "projeto (a mais próxima da necessária; no empate, a mais leve), procurando em todo o catálogo ou só no "
+      "fabricante/aço escolhido. Barra fixa: todos os tirantes usam a barra escolhida, e as alternativas cuja carga "
+      "passa da carga de trabalho dela são descartadas. Veja o catálogo no botão 'Tabela de tirantes'.", "opcao",
+      opcoes=opcoes_barra(), se={"tirante_aco": ["barra", "comparar cordoalha e barra"]}),
     C("E_barra", "tirante", "Módulo do aço da barra", "GPa", 206.0,
-      "Catálogo: 21.000 kgf/mm² = 206 GPa. Rigidez do trecho livre (EA) com barra."),
-    C("cord_min", "tirante", "Cordoalhas por tirante: mínimo", "", 2, "Menor número de cordoalhas por tirante.", "int"),
-    C("cord_max", "tirante", "Cordoalhas por tirante: máximo", "", 8, "Alternativas que pedem mais são descartadas.", "int"),
+      "Catálogo: 21.000 kgf/mm² = 206 GPa. Rigidez do trecho livre (EA) com barra.", se={"tirante_aco": ["barra", "comparar cordoalha e barra"]}),
+    C("cord_min", "tirante", "Cordoalhas por tirante: mínimo", "", 2, "Menor número de cordoalhas por tirante.", "int", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
+    C("cord_max", "tirante", "Cordoalhas por tirante: máximo", "", 8, "Alternativas que pedem mais são descartadas.", "int", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
     C("sobra_cordoalha", "tirante", "Sobra de cordoalha além do furo", "m", 1.5, "Comprimento para cabeça e protensão (entra no custo)."),
     # 9. bulbo
     C("D_bulbo", "bulbo", "Diâmetro do bulbo (perfuração)", "m", 0.15, "Diâmetro do furo injetado no trecho ancorado.", minimo=0.05, maximo=0.5),
@@ -262,9 +273,9 @@ CAMPOS = [
       "Na rodada seguinte, as reprovadas voltam corrigidas (ficha, livre ou carga maiores).", "int"),
     # 13. preços
     C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
-    C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, ""),
+    C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, "", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
     C("pr_barra_kg", "precos", "Barra de tirante (com luva, porca e proteção)", "R$/kg", 15.0,
-      "Preço por kg de barra; o peso por metro vem do catálogo."),
+      "Preço por kg de barra; o peso por metro vem do catálogo.", se={"tirante_aco": ["barra", "comparar cordoalha e barra"]}),
     C("pr_cabeca_protensao_un", "precos", "Cabeça, placa, cunhas e protensão", "R$/tirante", 1500.0, ""),
     C("pr_ensaio_un", "precos", "Ensaio de recebimento", "R$/tirante", 500.0, ""),
     C("pr_longarina_m", "precos", "Longarina (viga de apoio)", "R$/m por linha", 900.0, ""),
@@ -430,6 +441,10 @@ def normalizar(p):
     if not isinstance(base.get("malha"), str) or base["malha"] not in MALHAS:
         x = _num(base.get("malha")) or 0.05
         base["malha"] = min(MALHAS, key=lambda k: abs(MALHAS[k] - x))
+    if "barra_escolha" not in p and (p.get("barra_familia") or p.get("barra_bitola")):
+        b, f = p.get("barra_bitola") or "", p.get("barra_familia") or ""
+        base["barra_escolha"] = (FIXA + b if b and not b.startswith("automática") else
+                                 AUTO_FAM + f if f and f != "todas as do catálogo" else AUTO_TODAS)
     if base.get("slide_estaca") == "espelho":
         base["slide_estaca"] = "volume de concreto (c e φ)"
     erros = []
@@ -668,16 +683,15 @@ def parametros(p):
 def barras_para(p):
     """Barras do catálogo que o programa pode usar (uso, família ou barra escolhida), da menor carga para a maior."""
     uso = "permanente" if p.get("tirante_uso", "permanente") == "permanente" else "provisorio"
-    fam = p.get("barra_familia", TODAS_FAMILIAS)
-    esc = p.get("barra_bitola", AUTO_BARRA)
+    esc = p.get("barra_escolha") or AUTO_TODAS
     out = []
     for t in _catalogo().TIRANTES:
         if t["tipo"] != "Barra" or t["tipo_tirante"] != uso:
             continue
-        if esc != AUTO_BARRA:
-            if nome_barra(t) != esc:
+        if esc.startswith(FIXA):
+            if nome_barra(t) != esc[len(FIXA):]:
                 continue
-        elif fam != TODAS_FAMILIAS and t["fornecedor"] != fam:
+        elif esc.startswith(AUTO_FAM) and t["fornecedor"] != esc[len(AUTO_FAM):]:
             continue
         out.append(t)
     return sorted(out, key=lambda t: (t["carga_trabalho_kN"], t["peso_kg_m"]))

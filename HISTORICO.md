@@ -213,3 +213,9 @@ pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.
   recalque e R_inter só no PLAXIS. Seção 2 da memória numerada 2.1, 2.2… (a referência à "seção 11" sumiu).
 - Testes falsos do PLAXIS, do Slide e novo `teste_barra_falso.py` (barra × cordoalha, provisório,
   volume de concreto): OK.
+
+## Campos do tirante só quando valem (17/12/2026)
+- Os campos de cordoalha (tipo, módulo, mínimo/máximo, preço) só aparecem com cordoalha ou comparar; os de
+  barra só com barra ou comparar. A memória lista só os que valem.
+- "Barra: fabricante / aço" e "Barra: escolher uma barra específica" viraram um campo só, "Barra: como
+  escolher": automática em todo o catálogo, automática só num fabricante/aço, ou uma barra fixa.

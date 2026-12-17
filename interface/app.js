@@ -66,7 +66,7 @@ function campoHTML(c, valor) {
   inp.addEventListener("change", agendar);
   inp.addEventListener("focus", () => { grupoAtivo = c.g; desenhar(); });
   const largo = ["txt", "lista"].includes(c.tipo) && String(valor ?? "").length > 18;
-  return el("div", { class: "campo" + (largo ? " largo" : "") },
+  return el("div", { class: "campo" + (largo ? " largo" : ""), "data-k": c.k },
     el("label", { for: "f_" + c.k }, c.rot), inp, el("span", { class: "un" }, c.un || ""),
     c.ajuda ? el("div", { class: "ajuda" }, c.ajuda) : null);
 }
@@ -131,6 +131,7 @@ function montarFormulario(proj) {
     det.addEventListener("toggle", () => { if (det.open) { grupoAtivo = g.id; desenhar(); } });
     f.append(det);
   });
+  condicionais();
 }
 
 function coletarCamadas() {
@@ -150,7 +151,18 @@ function coletar() {
   return p;
 }
 
+// campos que só valem com certa opção (ex.: cordoalha × barra) somem quando não se aplicam
+function condicionais() {
+  for (const c of ESQ.campos) {
+    if (!c.se) continue;
+    const ok = Object.entries(c.se).every(([k, vs]) => { const i = $("#f_" + k); return !i || vs.includes(i.value); });
+    const d = document.querySelector(`.campo[data-k="${c.k}"]`);
+    if (d) d.hidden = !ok;
+  }
+}
+
 function agendar() {
+  condicionais();
   clearTimeout(timer);
   timer = setTimeout(async () => {
     desenhar();
