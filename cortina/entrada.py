@@ -116,9 +116,9 @@ CAMPOS = [
     C("cidade", "projeto", "Cidade", "", "", "Opcional. Rodapé da capa, com o mês e o ano.", "txt"),
     C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
     # 2. geometria
-    C("H", "geometria", "Altura de escavação H", "m", 8.0,
+    C("H", "geometria", "Altura de escavação H (última fase do Staged construction no PLAXIS) (geometria do External Boundary no Slide)", "m", 8.0,
       "Desnível entre o terreno atrás da cortina e o fundo da escavação.", minimo=1.0, maximo=30.0),
-    C("q", "geometria", "Sobrecarga no terreno q", "kPa", 10.0,
+    C("q", "geometria", "Sobrecarga no terreno q (Line load no PLAXIS) (Distributed Load no Slide)", "kPa", 10.0,
       "Carga vertical distribuída atrás da cortina (tráfego, edificação leve, canteiro). Use 0 se não houver.", minimo=0),
     C("q_x1", "geometria", "Início da sobrecarga (distância da face)", "m", 0.0,
       "Distância horizontal da face da cortina até o início da sobrecarga. No cálculo manual a sobrecarga é tratada "
@@ -126,13 +126,13 @@ CAMPOS = [
     C("q_x2", "geometria", "Fim da sobrecarga (distância da face)", "m", 30.0,
       "Distância horizontal da face até o fim da sobrecarga. Se passar do contorno do modelo, é cortada no contorno.", minimo=0),
     # 5. água
-    C("zw", "agua", "Profundidade do NA atrás da cortina", "m", 20.0,
+    C("zw", "agua", "Profundidade do NA atrás da cortina (Water level no PLAXIS) (Water Table no Slide)", "m", 20.0,
       "Profundidade do nível d'água medida a partir do terreno atrás da cortina. Use um valor grande (ex.: 99) "
       "se não houver NA. No lado escavado o NA é considerado rebaixado até o fundo da escavação quando estiver acima "
       "dele; a diferença gera empuxo hidrostático, somado ao empuxo de terra.", minimo=0),
     # 6. estaca
     C("D_estaca", "estaca", "Diâmetro do estacão D (Plate no PLAXIS) (Micro Pile ou volume de concreto no Slide)", "m", 0.60, "Diâmetro das estacas que formam a cortina.", minimo=0.2, maximo=2.0),
-    C("s_estaca", "estaca", "Espaçamento entre eixos das estacas", "m", 1.00,
+    C("s_estaca", "estaca", "Espaçamento entre eixos das estacas (rigidez por metro da Plate no PLAXIS) (Out-of-Plane Spacing do Micro Pile no Slide)", "m", 1.00,
       "Distância entre os eixos de duas estacas vizinhas. O espaçamento dos tirantes é um múltiplo deste valor.", minimo=0.2),
     C("slide_estaca", "estaca", "Estaca no Slide: Micro Pile ou volume de concreto (Material)", "", "microestaca",
       "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca. 'volume de concreto (c e φ)': "
@@ -143,11 +143,11 @@ CAMPOS = [
       "Só com o volume de concreto Mohr-Coulomb.", prog="slide", minimo=0, se={"slide_estaca": ["volume de concreto (c e φ)"]}),
     C("slide_concreto_phi", "estaca", "Volume de concreto: Phi (Mohr-Coulomb no Slide)", "°", 45.0,
       "Só com o volume de concreto Mohr-Coulomb.", prog="slide", minimo=0, maximo=89, se={"slide_estaca": ["volume de concreto (c e φ)"]}),
-    C("fck", "estaca", "fck do concreto", "MPa", 30.0, "Resistência característica do concreto da estaca.", minimo=15, maximo=90),
-    C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118)", "", 1.0,
+    C("fck", "estaca", "fck do concreto (EA e EI da Plate no PLAXIS)", "MPa", 30.0, "Resistência característica do concreto da estaca.", minimo=15, maximo=90),
+    C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118) (E da Plate no PLAXIS)", "", 1.0,
       "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
     C("gamma_concreto", "estaca", "Peso específico do concreto (w da Plate no PLAXIS) (Unit Weight do concreto no Slide)", "kN/m³", 25.0, "Peso da estaca (PLAXIS desconta o solo deslocado)."),
-    C("viga_topo", "estaca", "Viga de coroamento no topo", "", "com viga",
+    C("viga_topo", "estaca", "Viga de coroamento no topo (Fixed-end anchor como mola no topo da Plate no PLAXIS)", "", "com viga",
       "Viga de concreto que une as cabeças das estacas (o normal em obra). 'com viga': a viga entra no custo e a "
       "1.ª linha de tirantes fica na própria viga ou abaixo dela, em longarina própria (veja a opção seguinte). "
       "'sem viga': caso especial, sem nada no topo; cada linha tem a sua longarina e a 1.ª linha fica a pelo menos a "
@@ -182,12 +182,12 @@ CAMPOS = [
     C("fator_I_viga", "estaca", "Viga como apoio: fator de redução da inércia (fissuração)", "", 0.5,
       "Multiplica a inércia bruta da viga (I = h · b³ / 12, flexão no plano horizontal). 0,5 é usual para concreto "
       "fissurado; 1,0 = seção bruta.", minimo=0.05, maximo=1.0),
-    C("k_viga_informado", "estaca", "Viga como apoio: rigidez informada (opcional)", "kN/m/m", 0.0,
+    C("k_viga_informado", "estaca", "Viga como apoio: rigidez informada (EA/L do Fixed-end anchor no PLAXIS) (opcional)", "kN/m/m", 0.0,
       "Só com 'mola'. Se você já tem a rigidez da mola do topo (de um modelo 3D, por exemplo), informe aqui; ela substitui o "
       "cálculo pelo vão. 0 = calcular pelo vão.", minimo=0.0),
     C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga", "m", 1.0,
       "Sem viga de coroamento, a 1.ª linha precisa de cobertura de solo e de longarina própria."),
-    C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd", "kN·m", 300.0,
+    C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd (comparado ao M da Plate no PLAXIS)", "kN·m", 300.0,
       "Momento que a armadura da estaca resiste. Alternativas com momento maior são reprovadas. Use 0 para não verificar."),
     C("V_Rd", "estaca", "Cortante resistente da estaca V_Rd (Pile Shear Strength do Micro Pile no Slide)", "kN", 0.0,
       "Resistência ao cisalhamento de uma estaca. Com 0, o programa calcula só a parcela do concreto pela NBR 6118 "
@@ -200,17 +200,17 @@ CAMPOS = [
       "Multiplica a carga de projeto de cada linha (já com o fator do diagrama aparente) em todas as alternativas da "
       "triagem. 1,00 = sem majoração extra; 1,25 a 1,30 cobre forças do PLAXIS maiores que as do cálculo manual nas "
       "linhas de baixo.", minimo=1.0, maximo=2.0),
-    C("FS_passivo", "empuxo", "FS do empuxo passivo na ficha", "", 1.5,
+    C("FS_passivo", "empuxo", "FS do empuxo passivo na ficha (só no cálculo manual)", "", 1.5,
       "O empuxo passivo na frente da ficha é dividido por este fator no cálculo da ficha (apoio livre)."),
     C("ficha_min", "empuxo", "Ficha mínima", "m", 3.0, "Ficha (trecho da estaca abaixo do fundo) mínima, mesmo que o cálculo peça menos."),
     C("ficha_max", "empuxo", "Ficha máxima", "m", 12.0, "Alternativas que pedem ficha maior são descartadas."),
     C("passo_ficha", "empuxo", "Arredondamento da ficha", "m", 0.5, "A ficha calculada é arredondada para cima neste passo."),
     # 8. tirante
-    C("tirante_uso", "tirante", "Tirante provisório ou permanente", "", "permanente",
+    C("tirante_uso", "tirante", "Tirante provisório ou permanente (FS do aço: Tensile Capacity no Slide)", "", "permanente",
       "NBR 5629: o fator de segurança do aço é 1,75 no permanente e 1,50 no provisório, sobre a tensão de escoamento: "
       "T_adm = 0,9 · f_yk · A / FS. Na cordoalha CP-190 RB, f_yk = 0,9 · f_ptk = 1.710 MPa. O catálogo de barras "
       "(Solotrat) tem uma carga de trabalho para cada uso.", "opcao", opcoes=list(FS_ACO_USO)),
-    C("tirante_aco", "tirante", "Aço do tirante", "", "cordoalha",
+    C("tirante_aco", "tirante", "Aço do tirante (EA do Node-to-node anchor no PLAXIS) (Tensile Capacity do Grouted Tieback no Slide)", "", "cordoalha",
       "'cordoalha': n cordoalhas por tirante (n calculado). 'barra': uma barra do catálogo por tirante. "
       "'comparar cordoalha e barra': gera as duas famílias e mostra lado a lado na memória.", "opcao",
       opcoes=["cordoalha", "barra", "comparar cordoalha e barra"]),
@@ -230,20 +230,20 @@ CAMPOS = [
     # 9. bulbo
     C("D_bulbo", "bulbo", "Diâmetro do bulbo (Embedded beam row no PLAXIS) (Bond Strength = π·D·q_s/FS no Slide)", "m", 0.15, "Diâmetro do furo injetado no trecho ancorado.", minimo=0.05, maximo=0.5),
     C("FS_bulbo", "bulbo", "Fator de segurança do bulbo FS_b (divide a Bond Strength no Slide)", "", 2.0, "T_adm do bulbo = π · D · L_b · q_s / FS (NBR 5629)."),
-    C("p_inj", "bulbo", "Pressão de injeção", "kPa", 400.0,
+    C("p_inj", "bulbo", "Pressão de injeção (q_s de Costa Nunes; Skin resistance da Embedded beam row no PLAXIS) (Bond Strength no Slide)", "kPa", 400.0,
       "Pressão de injeção da calda no bulbo (bainha / reinjeção). Entra no método de Costa Nunes pela pressão residual."),
     C("f_r", "bulbo", "Fração residual da pressão de injeção", "", 0.5,
       "σ'_r (pressão residual efetiva no contato do bulbo) = f_r · p_inj. Na falta de ensaio, 0,4 a 0,6."),
-    C("qs_max", "bulbo", "Teto do atrito q_s", "kPa", 400.0, "Limite superior aplicado às correlações (N alto)."),
+    C("qs_max", "bulbo", "Teto do atrito q_s (Skin resistance da Embedded beam row no PLAXIS) (Bond Strength no Slide)", "kPa", 400.0, "Limite superior aplicado às correlações (N alto)."),
     C("N_max", "bulbo", "Teto do N_SPT", "golpes", 50, "N acima disso (ex.: impenetrável) é limitado a este valor.", "int"),
     C("E_bulbo", "bulbo", "Módulo da calda / bulbo (E da Embedded beam row no PLAXIS)", "GPa", 20.0, "Rigidez do bulbo no PLAXIS (embedded beam).", prog="plaxis"),
     # 10. regras
-    C("livre_min", "regras", "Comprimento livre mínimo", "m", 5.0, "Trecho livre mínimo de qualquer tirante (NBR 5629 recomenda ≥ 3 m)."),
+    C("livre_min", "regras", "Comprimento livre mínimo (Node-to-node anchor no PLAXIS) (trecho sem bulbo do Grouted Tieback no Slide)", "m", 5.0, "Trecho livre mínimo de qualquer tirante (NBR 5629 recomenda ≥ 3 m)."),
     C("folga_cunha_abs", "regras", "Folga mínima além da cunha ativa", "m", 1.5,
       "O bulbo começa depois da cunha ativa mais a maior das folgas (absoluta ou fração de H)."),
     C("folga_cunha_H", "regras", "Folga além da cunha (fração de H)", "", 0.20, "Folga = fração · H. Vale a maior entre esta e a absoluta."),
-    C("bulbo_min", "regras", "Bulbo mínimo", "m", 4.0, "Comprimento mínimo do bulbo."),
-    C("bulbo_max", "regras", "Bulbo máximo", "m", 12.0, "Alternativas que pedem bulbo maior são descartadas."),
+    C("bulbo_min", "regras", "Bulbo mínimo (Embedded beam row no PLAXIS) (Bond Length no Slide)", "m", 4.0, "Comprimento mínimo do bulbo."),
+    C("bulbo_max", "regras", "Bulbo máximo (Embedded beam row no PLAXIS) (Bond Length no Slide)", "m", 12.0, "Alternativas que pedem bulbo maior são descartadas."),
     C("passo_comprimento", "regras", "Arredondamento dos comprimentos", "m", 0.5, "Livre e bulbo são arredondados para cima neste passo."),
     C("vao_min", "regras", "Vão vertical mínimo entre linhas", "m", 1.2, "Bulbos muito próximos interagem."),
     C("vao_min_fundo", "regras", "Distância mínima da última linha ao fundo", "m", 1.5,
@@ -258,17 +258,17 @@ CAMPOS = [
       "Abaixo do topo da cortina. Com viga e uma linha na própria viga, é a profundidade da 1.ª linha abaixo da viga "
       "(a da viga fica em z = h/2). Com viga, só valem as profundidades ≥ h_viga + distância livre.", "lista"),
     C("v_vao", "variar", "Vão vertical entre linhas", "m", "2.0, 2.5, 3.0, 3.5", "Distância vertical entre linhas consecutivas.", "lista"),
-    C("v_s", "variar", "Espaçamento horizontal dos tirantes", "m", "1.0, 2.0, 3.0",
+    C("v_s", "variar", "Espaçamento horizontal dos tirantes (Lspacing no PLAXIS) (Out-of-Plane Spacing do Grouted Tieback no Slide)", "m", "1.0, 2.0, 3.0",
       "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista", opcoes=['1.0', '2.0', '3.0', '4.0'], livre=True),
-    C("v_alfa", "variar", "Inclinação dos tirantes", "°", "15, 20", "Ângulo abaixo da horizontal.", "lista", opcoes=['10', '15', '20', '25', '30'], livre=True),
-    C("v_qs", "variar", "Atrito do bulbo q_s", "kPa ou método", "minimo, 100",
+    C("v_alfa", "variar", "Inclinação dos tirantes (orientação do Node-to-node anchor no PLAXIS) (Orientation do Grouted Tieback no Slide)", "°", "15, 20", "Ângulo abaixo da horizontal.", "lista", opcoes=['10', '15', '20', '25', '30'], livre=True),
+    C("v_qs", "variar", "Atrito do bulbo q_s (Skin resistance no PLAXIS) (Bond Strength no Slide)", "kPa ou método", "minimo, 100",
       "Métodos: ortigao (50 + 7,5 N), falconi (10 N), costa_nunes (c' + σ'_r tan φ'), minimo (o menor dos três) "
       "ou um número em kPa (ex.: valor do ensaio de qualificação).", "lista", opcoes=['minimo', 'ortigao', 'falconi', 'costa_nunes'], livre=True),
     C("v_folga_livre", "variar", "Comprimento livre além do mínimo", "m", "0, 1", "Folga extra no trecho livre (robustez).", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
-    C("v_folga_bulbo", "variar", "Bulbo além do necessário", "m", "0", "Folga extra no bulbo.", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
-    C("v_cord_extra", "variar", "Aço além do necessário", "", "0",
-      "Cordoalha: cordoalhas extras por tirante. Barra: quantas bitolas acima da necessária no catálogo.", "lista", opcoes=['0', '1', '2'], livre=False),
-    C("v_f_protensao", "variar", "Protensão / carga de projeto", "", "1.0", "Carga de protensão (incorporação) dividida pela carga de projeto.", "lista"),
+    C("v_folga_bulbo", "variar", "Folga do bulbo: bulbo além do necessário (Embedded beam row no PLAXIS) (Bond Length no Slide)", "m", "0", "Metros somados ao bulbo calculado (L_b = T · FS_b / (π · D · q_s) + folga), antes de arredondar. Ex.: o cálculo pede 5,2 m; com folga 1 m, o bulbo fica 6,5 m (passo de 0,5 m). Compra margem contra um q_s real menor que o estimado. Padrão 0.", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
+    C("v_cord_extra", "variar", "Cordoalhas extras / bitolas acima: aço além do necessário (EA do Node-to-node anchor no PLAXIS) (Tensile Capacity no Slide)", "", "0",
+      "Cordoalha: cordoalhas somadas às necessárias (n = ⌈T / T_adm de uma cordoalha⌉ + extras). Ex.: T = 250 kN e T_adm = 86,8 kN pedem 3; com 1 extra, 4 cordoalhas. Barra: quantas bitolas acima da necessária no catálogo. Dá margem no aço e mais rigidez (EA) no trecho livre. Padrão 0.", "lista", opcoes=['0', '1', '2'], livre=False),
+    C("v_f_protensao", "variar", "Fator de protensão: protensão / carga de projeto (Prestress force do Node-to-node anchor no PLAXIS)", "", "1.0", "Força com que cada tirante é protendido (incorporado), dividida pela carga de projeto T da linha. Ex.: T = 150 kN e fator 0,8 → protensão de 120 kN. Só entra no PLAXIS (Prestress force na fase de instalação); o aço, o bulbo e os comprimentos são dimensionados para T com qualquer fator, e o Slide não usa. Fator menor deixa a cortina deslocar mais e aliviar o empuxo; maior segura mais o deslocamento e carrega mais o tirante. Com 0,8 e 1,0 na lista, o programa estuda os dois.", "lista", prog="plaxis"),
     C("v_folga_ficha", "variar", "Ficha além do mínimo", "m", "0, 1", "Folga extra na ficha.", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
     # 12. critérios
     C("FS_min", "criterios", "Fator de segurança global mínimo (ΣMsf da fase Safety no PLAXIS) (Factor of Safety no Slide)", "", 1.5,
@@ -285,7 +285,7 @@ CAMPOS = [
     C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
       "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
     C("rodadas", "criterios", "Rodadas", "", 2,
-      "Na rodada seguinte, as reprovadas voltam corrigidas (ficha, livre ou carga maiores).", "int"),
+      "Rodada 1: vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos comparados). Rodada 2 em diante: cada reprovada volta corrigida conforme o motivo. FS, deslocamento ou recalque: ficha +1,5 m, livre +2 m, ou os dois. Aço ou bulbo: cada linha redimensionada com a sua força no PLAXIS. Bulbo cortado pela superfície no Slide: livre +2 m ou +3 m. Momento ou deslocamento: mais uma linha. Correção com geometria igual a uma já calculada é pulada; vagas que sobram são completadas com as próximas da triagem. Com 1, só a seleção inicial.", "int"),
     # 13. preços
     C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
     C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, "", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
@@ -318,10 +318,10 @@ CAMPOS = [
       "Distribuição dos elementos do PLAXIS. Mais fina = mais precisa e mais lenta.", "opcao", prog="plaxis",
       opcoes=list(MALHAS)),
     C("hs_fator_Eoed", "plaxis", "HS: Eoed,ref / E50,ref (Hardening Soil no PLAXIS)", "", 1.0, "Hardening Soil: E50,ref = E da camada.", prog="plaxis"),
-    C("hs_fator_Eur", "plaxis", "HS: Eur,ref / E50,ref", "", 3.0, "", prog="plaxis"),
-    C("hs_m", "plaxis", "HS: expoente m", "", 0.5, "", prog="plaxis"),
-    C("hs_pref", "plaxis", "HS: p_ref", "kPa", 100.0, "", prog="plaxis"),
-    C("hs_nu_ur", "plaxis", "HS: ν_ur", "", 0.2, "", prog="plaxis"),
+    C("hs_fator_Eur", "plaxis", "HS: Eur,ref / E50,ref (Hardening Soil no PLAXIS)", "", 3.0, "", prog="plaxis"),
+    C("hs_m", "plaxis", "HS: expoente m (power no Hardening Soil do PLAXIS)", "", 0.5, "", prog="plaxis"),
+    C("hs_pref", "plaxis", "HS: p_ref (pref no Hardening Soil do PLAXIS)", "kPa", 100.0, "", prog="plaxis"),
+    C("hs_nu_ur", "plaxis", "HS: ν_ur (nu_ur no Hardening Soil do PLAXIS)", "", 0.2, "", prog="plaxis"),
     # 14. Slide
     C("slide_aslide", "slide", "Motor do Slide (aslidew.exe)", "", r"C:\Users\User\Desktop\Slide\aslidew.exe",
       "Executável que calcula o .slim pela linha de comando (não precisa abrir o Slide).", "txt", prog="slide"),
@@ -340,12 +340,12 @@ CAMPOS = [
       opcoes=["constante (q_s médio do bulbo)", "por material (material dependent)"], rotulos={"constante (q_s médio do bulbo)": "No: Constant (um valor por tirante, q_s médio do bulbo)", "por material (material dependent)": "Yes: Material Dependent (um valor por solo atravessado)"}),
     C("slide_prof_min", "slide", "Profundidade mínima da superfície (Minimum Depth do Surface Options no Slide)", "m", 1.5,
       "Descarta lentes rasas na face da escavação.", prog="slide"),
-    C("slide_exigir_bulbo_fora", "slide", "Reprovar se a superfície crítica cortar um bulbo", "", "sim",
+    C("slide_exigir_bulbo_fora", "slide", "Reprovar se a superfície crítica (Global Minimum no Slide) cortar um bulbo", "", "sim",
       "GEC-4: o bulbo deve ficar inteiro além da superfície que governa.", "opcao", prog="slide", opcoes=["sim", "não"]),
-    C("slide_qs_pessimista", "slide", "Rodar também com o q_s pessimista", "", "sim",
+    C("slide_qs_pessimista", "slide", "Rodar também com o q_s pessimista (Bond Strength menor no Slide)", "", "sim",
       "Roda cada alternativa de novo com o menor q_s da lista (robustez).", "opcao", prog="slide", opcoes=["sim", "não"]),
-    C("slide_timeout", "slide", "Tempo máximo por cálculo", "s", 600, "", "int", prog="slide"),
-    C("slide_capturar_tela", "slide", "Print da tela do Slide na memória", "", "sim",
+    C("slide_timeout", "slide", "Tempo máximo por cálculo (Compute do aslidew)", "s", 600, "", "int", prog="slide"),
+    C("slide_capturar_tela", "slide", "Print da tela do Slide e do SlideInterpret (Info Viewer) na memória", "", "sim",
       "Para as alternativas escolhidas, o programa abre o SlideInterpret (mesma pasta do aslidew.exe) com o modelo "
       "calculado, copia a janela e fecha. A janela aparece na tela por uns 15 s por busca: não mexa no mouse nesse "
       "tempo. 'não': a memória fica só com os desenhos feitos pelo programa a partir dos arquivos do Slide.",
@@ -724,7 +724,9 @@ def grade(p):
     """Listas a combinar. viga_topo: 0 = sem viga; 1 = com viga e a 1.ª linha abaixo dela, em longarina própria,
     na profundidade z1; 2 = com viga e uma linha ancorada na própria viga (z = h/2), mais as demais a partir de z1
     (n_linhas conta a linha da viga). Com viga, z1 precisa ficar a pelo menos h + folga do topo."""
-    g = {k: list(p["v_" + k]) for k in CHAVES_VARIAR if k not in ("viga_topo", "aco")}
+    g = {k: list(p.get("v_" + k) or [1.0]) for k in CHAVES_VARIAR if k not in ("viga_topo", "aco")}
+    if p.get("programa") == "slide":     # a protensão não entra no Slide: não multiplica alternativas iguais para ele
+        g["f_protensao"] = [1.0]
     op = p.get("viga_topo", "com viga")
     modo = p.get("linha1_viga", "comparar as duas")
     com = [2] if modo == "na viga" else ([1] if modo.startswith("abaixo") else [1, 2])

@@ -185,6 +185,25 @@ def secao_triagem_passos(doc, p, par, programa):
         "**11. Deslocamento.** Viga sobre apoio elástico para as alternativas que fecham (seção 6).",
         "**12. Seleção.** Fronteira de Pareto custo × robustez; os pontos dela vão para o programa (até o limite "
         f"da rodada 1, {p.get('pareto_max', 20)}), mais os extremos, os casos comparados e um por número de linhas."])
+    doc.p("Significado das listas que não são geometria direta:")
+    termos = ([
+        "**Folga do bulbo:** metros somados ao bulbo calculado, L_b = T · FS_b / (π · D · q_s) + folga. Ex.: o cálculo "
+        "pede 5,2 m; com folga 1 m, o bulbo fica 6,5 m (passo de 0,5 m). Margem contra um q_s real menor que o estimado.",
+        "**Cordoalhas extras:** cordoalhas somadas às necessárias, n = ⌈T / T_adm⌉ + extras (na barra, bitolas acima "
+        "da necessária). Ex.: T = 250 kN e T_adm = 86,8 kN pedem 3 cordoalhas; com 1 extra, 4. Margem no aço e mais "
+        "rigidez EA no trecho livre.",
+        "**Fator de protensão:** protensão (incorporação) / carga de projeto T. Ex.: T = 150 kN e fator 0,8 dão 120 kN. "
+        "Não muda o dimensionamento (aço, bulbo e comprimentos são para T); só entra no PLAXIS, como Prestress force na "
+        "fase de instalação. Fator menor deixa a cortina deslocar mais e aliviar o empuxo; maior segura mais o "
+        "deslocamento e carrega mais o tirante.",
+        "**Rodadas:** na rodada 1 vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos "
+        "comparados). Na rodada 2 cada reprovada volta corrigida conforme o motivo: FS, deslocamento ou recalque → "
+        "ficha +1,5 m, livre +2 m ou os dois; aço ou bulbo → cada linha redimensionada com a sua força no PLAXIS; "
+        "bulbo cortado pela superfície no Slide → livre +2 m ou +3 m; momento ou deslocamento → mais uma linha. "
+        "Geometria igual a uma já calculada é pulada; as vagas que sobram vão para as próximas da triagem."])
+    if programa == "slide":     # a protensão não entra no Slide
+        termos = [t for t in termos if not t.startswith("**Fator de protensão")]
+    doc.lista([E.so_programa(t, programa) for t in termos])
     if st["descartes"]:
         doc.h(2, "5.3 Combinações descartadas, por motivo")
         doc.tab(["Motivo", "Combinações"], [[m, n] for m, n in sorted(st["descartes"].items(), key=lambda x: -x[1])]
