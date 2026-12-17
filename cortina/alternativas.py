@@ -24,15 +24,18 @@ from .entrada import CHAVES_VARIAR
 
 
 def ident(alt):
-    txt = json.dumps({k: alt.get(k) for k in CHAVES_VARIAR + ["fator_carga"]}, sort_keys=True)
+    # "aco" só entra no id quando não é cordoalha: os ids das alternativas com cordoalha não mudam
+    chaves = [k for k in CHAVES_VARIAR if k != "aco" or alt.get("aco", "cordoalha") != "cordoalha"]
+    txt = json.dumps({k: alt.get(k) for k in chaves + ["fator_carga"]}, sort_keys=True)
     return f"alt_{int(alt['n_linhas'])}L_{hashlib.md5(txt.encode()).hexdigest()[:6]}"
 
 
 def descrever(alt, r):
-    lin = "; ".join(f"{li['nome']} z={li['z']:.1f} {li['n_cord']}φ Ll={li['L_livre']:.1f} Lb={li['L_bulbo']:.1f}"
-                    for li in r["linhas"])
+    lin = "; ".join(f"{li['nome']} z={li['z']:.1f} {li.get('aco_curto') or str(li['n_cord']) + 'φ'} "
+                    f"Ll={li['L_livre']:.1f} Lb={li['L_bulbo']:.1f}" for li in r["linhas"])
     vt = (("com viga (1.ª linha na viga), " if r.get("linha_na_viga") else "com viga (1.ª linha abaixo, em longarina), ")
           if alt.get("viga_topo") else "sem viga, ")
+    vt += "barra, " if alt.get("aco") == "barra" else ""
     return re.sub(r"(\d)\.(\d)", r"\1,\2", vt + f"{int(alt['n_linhas'])} linha(s), s = {alt['s']:.1f} m, α = {alt['alfa']:.0f}°, q_s: {QS.rotulo(alt['qs'])}, "
             f"ficha {r['D']:.1f} m | {lin}")
 
@@ -78,7 +81,7 @@ def deslocamento(itens, perfil, par, kh, log=print, limite=4000, avanco=None):
         if avanco and k % 50 == 0 and k:
             avanco(k, n_tot, time.time() - t0)
         a, r = x["alt"], x["manual"]
-        chave = (r["D"], a["s"], a["alfa"], tuple((li["z"], li["n_cord"], li["L_livre"], li["protensao"]) for li in r["linhas"]))
+        chave = (r["D"], a["s"], a["alfa"], tuple((li["z"], li.get("aco", li["n_cord"]), li["L_livre"], li["protensao"]) for li in r["linhas"]))
         if chave not in cache:
             cache[chave] = V.calcular(perfil, r, a, par, kh)
         w = cache[chave]
@@ -127,6 +130,15 @@ def selecionar(itens, n_max, ja=(), assinatura=None, crit_delta=None):
     front = pareto(ok)
     pega(front[0])
     pega(front[-1])
+    # casos comparados (viga de coroamento, aço do tirante): pelo menos uma de cada vai para o programa
+    for chave in (lambda x: (x["alt"].get("viga_topo"), bool(x["manual"].get("linha_na_viga"))),
+                  lambda x: x["alt"].get("aco", "cordoalha")):
+        grupos = sorted({chave(x) for x in ok}, key=str)
+        if len(grupos) > 1:
+            for g in grupos:
+                f_g = pareto([x for x in ok if chave(x) == g])
+                if f_g:
+                    pega(min(f_g, key=lambda x: x["manual"]["custo"]["total"] / x["manual"]["robustez"]))
     for n in sorted({x["alt"]["n_linhas"] for x in ok}):
         f_n = pareto([x for x in ok if x["alt"]["n_linhas"] == n])
         if f_n:
@@ -174,21 +186,75 @@ def corrigir(item, motivos, perfil, par, razao_carga=None):
     return novas
 
 
-def ranking(linhas):
-    """linhas: dicts com custo, aprovado, margem_min. Devolve as três escolhas."""
-    ap = [x for x in linhas if x.get("aprovado")]
-    if not ap:
-        return {}
-    econ = min(ap, key=lambda x: x["custo"])
-    cons = max(ap, key=lambda x: (x["margem_min"] or 0, -x["custo"]))
-    c0, c1 = econ["custo"], max(x["custo"] for x in ap)
+def _aprovadas_distintas(linhas):
+    """Aprovadas, uma por geometria (a 'assinatura', quando houver): duas alternativas com a mesma geometria
+    (ids diferentes por terem nascido de caminhos diferentes) contam uma vez só, a de maior margem."""
+    vistas = {}
+    for x in sorted((x for x in linhas if x.get("aprovado")), key=lambda x: (-(x["margem_min"] or 0), x["custo"])):
+        vistas.setdefault(x.get("assinatura") or x["id_alt"], x)
+    return list(vistas.values())
+
+
+def _nota(ap):
+    c0, c1 = min(x["custo"] for x in ap), max(x["custo"] for x in ap)
     m0, m1 = min(x["margem_min"] or 0 for x in ap), max(x["margem_min"] or 0 for x in ap)
 
     def nota(x):
         dc = (x["custo"] - c0) / (c1 - c0) if c1 > c0 else 0
         dm = (m1 - (x["margem_min"] or 0)) / (m1 - m0) if m1 > m0 else 0
         return math.hypot(dc, dm)
-    return {"mais_economica": econ, "equilibrada": min(ap, key=nota), "mais_conservadora": cons}
+    return nota
+
+
+def ranking(linhas):
+    """linhas: dicts com id_alt, custo, aprovado, margem_min (e assinatura da geometria). Devolve as três escolhas,
+    sempre alternativas DIFERENTES quando há aprovadas suficientes: mais econômica (menor custo), mais conservadora
+    (maior margem, fora a econômica) e equilibrada (mais perto do ponto ideal custo × margem, fora as duas)."""
+    ap = _aprovadas_distintas(linhas)
+    if not ap:
+        return {}
+    nota = _nota(ap)
+    econ = min(ap, key=lambda x: x["custo"])
+    out = {"mais_economica": econ}
+    resto = [x for x in ap if x is not econ]
+    if resto:
+        out["mais_conservadora"] = max(resto, key=lambda x: (x["margem_min"] or 0, -x["custo"]))
+        resto = [x for x in resto if x is not out["mais_conservadora"]]
+    if resto:
+        out["equilibrada"] = min(resto, key=nota)
+    return out
+
+
+def ranking_completo(linhas, familia=None, n_extra=3):
+    """Ranking para decisão. Além das três escolhas: mais n_extra de cada tipo (as seguintes por custo, por margem e
+    por equilíbrio, sem repetir) e a melhor (equilibrada) de cada família comparada (viga, aço), se houver.
+    familia: função id_alt -> rótulo da família (ou None)."""
+    esc = ranking(linhas)
+    ap = _aprovadas_distintas(linhas)
+    usados = {v["id_alt"] for v in esc.values()}
+    extras = {}
+    if ap:
+        nota = _nota(ap)
+        ordens = {"mais_economica": sorted(ap, key=lambda x: x["custo"]),
+                  "mais_conservadora": sorted(ap, key=lambda x: (-(x["margem_min"] or 0), x["custo"])),
+                  "equilibrada": sorted(ap, key=nota)}
+        for tipo in ("mais_economica", "equilibrada", "mais_conservadora"):
+            lst = [x for x in ordens[tipo] if x["id_alt"] not in usados][:n_extra]
+            usados |= {x["id_alt"] for x in lst}
+            extras[tipo] = [x["id_alt"] for x in lst]
+    familias = {}
+    if familia:
+        rot = {x["id_alt"]: familia(x["id_alt"]) for x in linhas}
+        for f in sorted({r for r in rot.values() if r}):
+            ap_f = [x for x in ap if rot.get(x["id_alt"]) == f]
+            if ap_f:
+                familias[f] = {"id": min(ap_f, key=_nota(ap_f))["id_alt"], "aprovada": True}
+            else:
+                todas = [x for x in linhas if rot.get(x["id_alt"]) == f]
+                if todas:
+                    familias[f] = {"id": max(todas, key=lambda x: (x["margem_min"] or 0, -x["custo"]))["id_alt"],
+                                   "aprovada": False}
+    return {k: v["id_alt"] for k, v in esc.items()}, extras, familias
 
 
 def gravar_csv(caminho, linhas, campos):

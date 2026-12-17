@@ -66,7 +66,7 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
     anc = []
     for li in r["linhas"]:
         i = int(round(li["z"] / dz))
-        ka_ = li["n_cord"] * par["EA_cordoalha"] * math.cos(a) ** 2 / (li["L_livre"] * alt["s"])
+        ka_ = li.get("EA", li["n_cord"] * par["EA_cordoalha"]) * math.cos(a) ** 2 / (li["L_livre"] * alt["s"])
         P0 = li["protensao"] * math.cos(a) / alt["s"]
         anc.append((li["nome"], i, ka_, P0))
 

@@ -33,7 +33,7 @@ def montar_caso(p, item, derivados, modelo_solo, ident):
     for li in r["linhas"]:
         tir.append({"nome": li["nome"], "cabeca": (0.0, -li["z"]), "alfa": alt["alfa"], "L_livre": li["L_livre"],
                     "L_bulbo": li["L_bulbo"], "s": alt["s"], "n_cord": li["n_cord"],
-                    "EA": li["n_cord"] * derivados["EA_cordoalha"], "protensao": li["protensao"], "T_manual": li["T"],
+                    "EA": li.get("EA", li["n_cord"] * derivados["EA_cordoalha"]), "protensao": li["protensao"], "T_manual": li["T"],
                     "D_bulbo": p["D_bulbo"], "E_bulbo": p["E_bulbo"] * 1e6, "Tskin": math.pi * p["D_bulbo"] * li["qs"],
                     "T_adm_aco": li["T_adm_aco"], "T_adm_bulbo": li["T_adm_bulbo"]})
     Lh = max((li["L_livre"] + li["L_bulbo"]) * math.cos(a) for li in r["linhas"])

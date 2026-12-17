@@ -259,18 +259,40 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
             m = min(x["manual"]["robustez"], p["delta_H_max_pct"] / w["delta_H_pct"] if w.get("delta_H_pct") else 2.0)
             linhas.append({"id_alt": x["alt"]["id"], "custo": x["manual"]["custo"]["total"], "aprovado": bool(ok),
                            "margem_min": round(m, 3)})
-    esc = {k: v["id_alt"] for k, v in A.ranking(linhas).items()}
+    for l in linhas:
+        l["assinatura"] = (por_id.get(l["id_alt"]) or {}).get("descricao") or l["id_alt"]
+
+    def fam_viga(i):
+        x = por_id.get(i)
+        if not x:
+            return None
+        if not x["alt"].get("viga_topo"):
+            return "sem viga"
+        return "com viga, 1.ª linha na viga" if x["manual"].get("linha_na_viga") else "com viga, 1.ª linha abaixo (longarina)"
+
+    def fam_aco(i):
+        x = por_id.get(i)
+        return None if not x else ("barra" if x["alt"].get("aco") == "barra" else "cordoalha")
+    esc, extras, _ = A.ranking_completo(linhas)
+    familias = {}
+    for fn, nome in ((fam_viga, "viga"), (fam_aco, "aço")):
+        if len({fn(l["id_alt"]) for l in linhas} - {None}) > 1:
+            for f, v in A.ranking_completo(linhas, fn)[2].items():
+                familias[f"{nome}: {f}"] = v
     if not esc:
         log("\nNenhuma alternativa aprovada: veja os motivos na memória e amplie as listas de alternativas.")
     esc_mem = dict(esc)
+    for f, v in familias.items():
+        esc_mem["familia:" + f] = v["id"]
     if not esc:    # mostra ao menos a melhor reprovada (maior margem), com modelo, fases e resultados do programa
         cand = sorted((l for l in linhas if l["id_alt"] in por_id), key=lambda l: -(l.get("margem_min") or 0))
         if cand:
-            esc_mem = {"melhor_reprovada": cand[0]["id_alt"]}
+            esc_mem["melhor_reprovada"] = cand[0]["id_alt"]
     etapa("4. Croquis e gráficos")
     figs = desenhar(p, esc_mem, por_id, analisadas, pasta, log)
     etapa("5. Memória de cálculo")
-    arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_mem, por_id, figs, motor, pasta, so_triagem or not motor, log)
+    arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_mem, por_id, figs, motor, pasta,
+                     so_triagem or not motor, log, extras=extras, linhas_rank=linhas, familias=familias)
     resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
     gravar_json(pasta / "resumo.json", resumo)
     log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")
@@ -286,7 +308,8 @@ def desenhar(p, esc, por_id, analisadas, pasta, log):
             continue
         try:
             d = CR.dados_de_alternativa(p, item, item["descricao"])
-            figs[chave] = CR.desenhar_todos(d, pf, prefixo=chave)
+            pref = re.sub(r"[^\w\-]+", "_", chave, flags=re.ASCII).strip("_")
+            figs[chave] = CR.desenhar_todos(d, pf, prefixo=pref)
             curvas = []
             w = item.get("viga")
             if w:
@@ -296,7 +319,7 @@ def desenhar(p, esc, por_id, analisadas, pasta, log):
                 if h["id_alt"] == ida and c:
                     curvas.append((f"{h['variante'] or 'programa'}", c["z"], c["u_mm"], c.get("M")))
             arq = CR.grafico_viga(curvas, item["manual"]["H"], [li["z"] for li in item["manual"]["linhas"]],
-                                  pf / f"{chave}_deslocamento_momento.png", "Deslocamento e momento na estaca")
+                                  pf / f"{pref}_deslocamento_momento.png", "Deslocamento e momento na estaca")
             figs[chave].append((arq, "Deslocamento horizontal e momento fletor ao longo da estaca."))
         except Exception as e:  # noqa: BLE001
             log(f"  croqui de {chave} falhou: {type(e).__name__}: {e}")

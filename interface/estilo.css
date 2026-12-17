@@ -67,3 +67,10 @@ footer { color: var(--cinza); font-size: 12px; padding: 0 28px 24px; }
 #prog .barra div { height: 100%; width: 0; background: #1566d1; transition: width .5s; }
 #prog .tempos { display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.95em; }
 #prog .erro { color: #b00020; font-weight: bold; }
+
+/* listas com caixas de marcar */
+.multi { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.multi .marca { font-weight: normal; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.multi .outros { width: 9em; }
+a.botao-link { display: inline-block; padding: 4px 10px; border: 1px solid #1566d1; border-radius: 4px; color: #1566d1; text-decoration: none; }
+a.botao-link:hover { background: #eaf2fd; }

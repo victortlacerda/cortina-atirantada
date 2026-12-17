@@ -79,14 +79,18 @@ def montar_caso(p, item, der, ident, pess=False):
     else:
         na = [(xmin, -H), (0.0, -H), (1.0, -zw), (xmax, -zw)]
     modelo = p["slide_estaca"]
-    larg = max(p["D_estaca"], LARGURA_ESPELHO_MIN) if modelo == "espelho" else p["D_estaca"]
+    if modelo == "espelho":                    # projetos antigos
+        modelo = "volume de concreto (c e φ)"
+    volume = modelo.startswith("volume")
+    larg = max(p["D_estaca"], LARGURA_ESPELHO_MIN) if volume else p["D_estaca"]
     tir = []
     for li in r["linhas"]:
         qs = li["qs_pess"] if pess else li["qs"]
         T_aco = li["T_adm_aco"]
         bs_adm = math.pi * p["D_bulbo"] * qs / p["FS_bulbo"]
         if p["slide_forca_tirante"] == "passiva":    # capacidades últimas (Method B)
-            cap = T_aco * p["FS_aco"]
+            from ..entrada import FS_ACO_USO
+            cap = T_aco * FS_ACO_USO.get(p.get("tirante_uso", "permanente"), 1.75)
             bs = math.pi * p["D_bulbo"] * qs
         else:                                         # capacidades admissíveis (Method A)
             cap, bs = T_aco, bs_adm
@@ -100,7 +104,8 @@ def montar_caso(p, item, der, ident, pess=False):
     return {"id": ident, "descricao": item.get("descricao", ""), "H": H, "contorno": (xmin, ymin, xmax, 0.0),
             "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "tirantes": tir,
             "estaca": {"modelo": modelo, "topo": 0.0, "ponta": -(H + D), "x_eixo": p["D_estaca"] / 2, "largura": larg,
-                       "V": der["V_estaca"], "sp": p["s_estaca"]},
+                       "V": der["V_estaca"], "sp": p["s_estaca"], "c_concreto": p.get("slide_concreto_c", 5000.0),
+                       "phi_concreto": p.get("slide_concreto_phi", 45.0)},
             "prof_min": p["slide_prof_min"],
             "foco": {"p1": (1.5, -0.5), "p2": (max(1.5 * H, Lh * 0.8, 10.0), -0.5), "tangente": False}}
 
@@ -118,7 +123,7 @@ def regioes(caso):
                                                   for c in caso["camadas"][:-1]]
     concreto = None
     est = caso["estaca"]
-    if est["modelo"] == "espelho":
+    if est["modelo"].startswith("volume"):
         concreto = box(0.0, est["ponta"], est["largura"], 0.0)
         linhas.append(LineString(concreto.exterior.coords))
     saida = []
@@ -141,9 +146,11 @@ def regioes(caso):
 def materiais(caso):
     m = {c["chave"]: {"slot": c["slot"], "c": c["c"], "phi": c["phi"], "gamma": c["gamma"], "cor": c["cor"],
                       "nome": c["nome"]} for c in caso["camadas"]}
-    if caso["estaca"]["modelo"] == "espelho":
-        m["CON"] = {"slot": len(caso["camadas"]) + 1, "c": 50.0, "phi": 40.0, "gamma": 25.0, "cor": "#808080",
-                    "nome": "Concreto (estaca)"}
+    est = caso["estaca"]
+    if est["modelo"].startswith("volume"):
+        m["CON"] = {"slot": len(caso["camadas"]) + 1, "c": est.get("c_concreto", 5000.0),
+                    "phi": est.get("phi_concreto", 45.0), "gamma": 25.0, "cor": "#808080", "nome": "Concreto (estaca)",
+                    "infinito": "infinite" in est["modelo"]}
     return m
 
 

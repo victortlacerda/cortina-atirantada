@@ -6,4 +6,5 @@ where python >nul 2>nul || set PY="%LOCALAPPDATA%\Programs\Python\Python312\pyth
 set PYTHONIOENCODING=utf-8
 %PY% testes\teste_plaxis_falso.py
 %PY% testes\teste_slide_falso.py
+%PY% testes\teste_barra_falso.py
 pause

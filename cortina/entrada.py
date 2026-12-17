@@ -49,15 +49,50 @@ TIPOS_SOLO = {   # Teixeira e Godoy (1996): E = α · K · N_SPT ; K em MPa
     "solo residual (silte arenoso)": (5, 0.45), "rocha alterada / saprolito": (3, 0.90),
 }
 
-CORDOALHAS = {   # área (mm²) e fptk (MPa), CP-190 RB
+CORDOALHAS = {   # área (mm²) e fptk (MPa), CP-190 RB; fpyk = 0,9 · fptk (relaxação baixa, NBR 7483)
     "12,7 mm CP-190 RB": (98.7, 1900.0),
     "15,2 mm CP-190 RB": (140.0, 1900.0),
 }
+MODELOS_SOLO = {"MC": ["MC"], "HS": ["HS"], "MC e HS": ["MC", "HS"]}
+MALHAS = {"very coarse (0,1)": 0.1, "coarse (0,067)": 0.067, "medium (0,05)": 0.05, "fine (0,035)": 0.035,
+          "very fine (0,025)": 0.025}
+ESTACA_SLIDE = ["microestaca", "volume de concreto (c e φ)", "volume de concreto (infinite strength)"]
+FS_ACO_USO = {"permanente": 1.75, "provisório": 1.50}     # NBR 5629
 
 
-def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minimo=None, maximo=None):
+def _catalogo():
+    from . import catalogo_tirantes as K
+    return K
+
+
+def familias_barra():
+    vistos = []
+    for t in _catalogo().TIRANTES:
+        if t["tipo"] == "Barra" and t["fornecedor"] not in vistos:
+            vistos.append(t["fornecedor"])
+    return vistos
+
+
+def nome_barra(t):
+    return f"{t['fornecedor']} · {t['bitola']}"
+
+
+def barras_catalogo():
+    vistos = []
+    for t in _catalogo().TIRANTES:
+        if t["tipo"] == "Barra" and nome_barra(t) not in vistos:
+            vistos.append(nome_barra(t))
+    return vistos
+
+
+AUTO_BARRA = "automática: a de menor carga de trabalho que atende"
+TODAS_FAMILIAS = "todas as do catálogo"
+
+
+def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minimo=None, maximo=None, livre=False):
+    """tipo 'lista' com opcoes: caixas de marcar na interface; livre=True aceita também valores digitados."""
     return {"k": k, "g": g, "rot": rot, "un": un, "padrao": padrao, "ajuda": ajuda, "tipo": tipo, "prog": prog,
-            "opcoes": opcoes, "min": minimo, "max": maximo}
+            "opcoes": opcoes, "min": minimo, "max": maximo, "livre": livre}
 
 
 CAMPOS = [
@@ -146,11 +181,28 @@ CAMPOS = [
     C("ficha_max", "empuxo", "Ficha máxima", "m", 12.0, "Alternativas que pedem ficha maior são descartadas."),
     C("passo_ficha", "empuxo", "Arredondamento da ficha", "m", 0.5, "A ficha calculada é arredondada para cima neste passo."),
     # 8. tirante
+    C("tirante_uso", "tirante", "Tirante provisório ou permanente", "", "permanente",
+      "NBR 5629: o fator de segurança do aço é 1,75 no permanente e 1,50 no provisório, sobre a tensão de escoamento: "
+      "T_adm = 0,9 · f_yk · A / FS. Na cordoalha CP-190 RB, f_yk = 0,9 · f_ptk = 1.710 MPa. O catálogo de barras "
+      "(Solotrat) tem uma carga de trabalho para cada uso.", "opcao", opcoes=list(FS_ACO_USO)),
+    C("tirante_aco", "tirante", "Aço do tirante", "", "cordoalha",
+      "'cordoalha': n cordoalhas por tirante (n calculado). 'barra': uma barra do catálogo por tirante. "
+      "'comparar cordoalha e barra': gera as duas famílias e mostra lado a lado na memória.", "opcao",
+      opcoes=["cordoalha", "barra", "comparar cordoalha e barra"]),
     C("cordoalha", "tirante", "Cordoalha", "", "12,7 mm CP-190 RB", "Tipo de cordoalha dos tirantes.", "opcao",
       opcoes=list(CORDOALHAS)),
-    C("FS_aco", "tirante", "Fator de segurança do aço", "", 1.75,
-      "T_adm = 0,9 · fptk · A / FS (NBR 5629, tirante permanente: 1,75; provisório: 1,50)."),
     C("E_aco", "tirante", "Módulo do aço da cordoalha", "GPa", 195.0, "Rigidez do trecho livre (EA)."),
+    C("barra_familia", "tirante", "Barra: fabricante / aço", "", TODAS_FAMILIAS,
+      "Com barra e escolha automática, o programa procura só nesta família (ou em todas). Para cada tirante ele "
+      "escolhe a barra com a MENOR carga de trabalho que atende a carga de projeto (a mais próxima da necessária); "
+      "no empate, a mais leve. Veja o catálogo no botão 'Tabela de tirantes'.", "opcao",
+      opcoes=[TODAS_FAMILIAS] + familias_barra()),
+    C("barra_bitola", "tirante", "Barra: escolher uma barra específica", "", AUTO_BARRA,
+      "Deixe em automática para o programa escolher a barra de cada tirante. Se escolher uma barra, todos os "
+      "tirantes usam ela; alternativas cuja carga passa da carga de trabalho dela são descartadas.", "opcao",
+      opcoes=[AUTO_BARRA] + barras_catalogo()),
+    C("E_barra", "tirante", "Módulo do aço da barra", "GPa", 206.0,
+      "Catálogo: 21.000 kgf/mm² = 206 GPa. Rigidez do trecho livre (EA) com barra."),
     C("cord_min", "tirante", "Cordoalhas por tirante: mínimo", "", 2, "Menor número de cordoalhas por tirante.", "int"),
     C("cord_max", "tirante", "Cordoalhas por tirante: máximo", "", 8, "Alternativas que pedem mais são descartadas.", "int"),
     C("sobra_cordoalha", "tirante", "Sobra de cordoalha além do furo", "m", 1.5, "Comprimento para cabeça e protensão (entra no custo)."),
@@ -180,28 +232,30 @@ CAMPOS = [
     C("escavar_abaixo", "regras", "Escavação abaixo de cada linha antes de instalá-la", "m", 0.5,
       "Define as etapas construtivas do PLAXIS: escava até 0,5 m abaixo da linha, instala e protende, escava a próxima."),
     # 11. variar
-    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes. Com a 1.ª linha na viga, conta também a linha da viga.", "lista"),
+    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes. Com a 1.ª linha na viga, conta também a linha da viga.", "lista", opcoes=['1', '2', '3', '4', '5', '6'], livre=False),
     C("v_z1", "variar", "Profundidade da 1.ª linha", "m", "1.5, 2.0, 2.5",
       "Abaixo do topo da cortina. Com viga e uma linha na própria viga, é a profundidade da 1.ª linha abaixo da viga "
       "(a da viga fica em z = h/2). Com viga, só valem as profundidades ≥ h_viga + distância livre.", "lista"),
     C("v_vao", "variar", "Vão vertical entre linhas", "m", "2.0, 2.5, 3.0, 3.5", "Distância vertical entre linhas consecutivas.", "lista"),
     C("v_s", "variar", "Espaçamento horizontal dos tirantes", "m", "1.0, 2.0, 3.0",
-      "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista"),
-    C("v_alfa", "variar", "Inclinação dos tirantes", "°", "15, 20", "Ângulo abaixo da horizontal.", "lista"),
+      "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista", opcoes=['1.0', '2.0', '3.0', '4.0'], livre=True),
+    C("v_alfa", "variar", "Inclinação dos tirantes", "°", "15, 20", "Ângulo abaixo da horizontal.", "lista", opcoes=['10', '15', '20', '25', '30'], livre=True),
     C("v_qs", "variar", "Atrito do bulbo q_s", "kPa ou método", "minimo, 100",
       "Métodos: ortigao (50 + 7,5 N), falconi (10 N), costa_nunes (c' + σ'_r tan φ'), minimo (o menor dos três) "
-      "ou um número em kPa (ex.: valor do ensaio de qualificação).", "lista"),
-    C("v_folga_livre", "variar", "Comprimento livre além do mínimo", "m", "0, 1", "Folga extra no trecho livre (robustez).", "lista"),
-    C("v_folga_bulbo", "variar", "Bulbo além do necessário", "m", "0", "Folga extra no bulbo.", "lista"),
-    C("v_cord_extra", "variar", "Cordoalhas além do necessário", "", "0", "Cordoalhas extras por tirante.", "lista"),
+      "ou um número em kPa (ex.: valor do ensaio de qualificação).", "lista", opcoes=['minimo', 'ortigao', 'falconi', 'costa_nunes'], livre=True),
+    C("v_folga_livre", "variar", "Comprimento livre além do mínimo", "m", "0, 1", "Folga extra no trecho livre (robustez).", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
+    C("v_folga_bulbo", "variar", "Bulbo além do necessário", "m", "0", "Folga extra no bulbo.", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
+    C("v_cord_extra", "variar", "Aço além do necessário", "", "0",
+      "Cordoalha: cordoalhas extras por tirante. Barra: quantas bitolas acima da necessária no catálogo.", "lista", opcoes=['0', '1', '2'], livre=False),
     C("v_f_protensao", "variar", "Protensão / carga de projeto", "", "1.0", "Carga de protensão (incorporação) dividida pela carga de projeto.", "lista"),
-    C("v_folga_ficha", "variar", "Ficha além do mínimo", "m", "0, 1", "Folga extra na ficha.", "lista"),
+    C("v_folga_ficha", "variar", "Ficha além do mínimo", "m", "0, 1", "Folga extra na ficha.", "lista", opcoes=['0', '0.5', '1', '2'], livre=True),
     # 12. critérios
     C("FS_min", "criterios", "Fator de segurança global mínimo", "", 1.5,
       "PLAXIS: redução de c-φ (ΣMsf). Slide: menor FS entre Spencer e GLE/Morgenstern-Price nas superfícies globais."),
     C("delta_H_max_pct", "criterios", "Deslocamento horizontal máximo / H", "%", 0.30,
       "Deslocamento horizontal máximo da cortina dividido pela altura escavada (0,2 a 0,5 % é usual)."),
-    C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina", "mm", 25.0, "Só no PLAXIS (o Slide não calcula recalque)."),
+    C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina", "mm", 25.0,
+      "Recalque do terreno atrás da cortina calculado pelo PLAXIS.", prog="plaxis"),
     C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
       "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
     C("rodadas", "criterios", "Rodadas", "", 2,
@@ -209,6 +263,8 @@ CAMPOS = [
     # 13. preços
     C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
     C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, ""),
+    C("pr_barra_kg", "precos", "Barra de tirante (com luva, porca e proteção)", "R$/kg", 15.0,
+      "Preço por kg de barra; o peso por metro vem do catálogo."),
     C("pr_cabeca_protensao_un", "precos", "Cabeça, placa, cunhas e protensão", "R$/tirante", 1500.0, ""),
     C("pr_ensaio_un", "precos", "Ensaio de recebimento", "R$/tirante", 500.0, ""),
     C("pr_longarina_m", "precos", "Longarina (viga de apoio)", "R$/m por linha", 900.0, ""),
@@ -226,8 +282,11 @@ CAMPOS = [
       r"C:\ProgramData\Seequent\PLAXIS Python Distribution V3\python\Lib\site-packages",
       "Onde está o pacote plxscripting. O programa acrescenta esta pasta ao Python.", "txt", prog="plaxis"),
     C("modelos_solo", "plaxis", "Modelos constitutivos", "", "MC",
-      "MC (Mohr-Coulomb) e/ou HS (Hardening Soil). Ex.: 'MC' ou 'MC, HS' (HS dobra o tempo).", "lista", prog="plaxis"),
-    C("malha", "plaxis", "Tamanho relativo da malha", "", 0.05, "0,05 = medium; 0,035 = fine.", prog="plaxis"),
+      "MC (Mohr-Coulomb), HS (Hardening Soil) ou os dois (cada alternativa roda nos dois; HS dobra o tempo).",
+      "opcao", prog="plaxis", opcoes=list(MODELOS_SOLO)),
+    C("malha", "plaxis", "Malha (tamanho relativo dos elementos)", "", "medium (0,05)",
+      "Distribuição dos elementos do PLAXIS. Mais fina = mais precisa e mais lenta.", "opcao", prog="plaxis",
+      opcoes=list(MALHAS)),
     C("hs_fator_Eoed", "plaxis", "HS: Eoed,ref / E50,ref", "", 1.0, "Hardening Soil: E50,ref = E da camada.", prog="plaxis"),
     C("hs_fator_Eur", "plaxis", "HS: Eur,ref / E50,ref", "", 3.0, "", prog="plaxis"),
     C("hs_m", "plaxis", "HS: expoente m", "", 0.5, "", prog="plaxis"),
@@ -241,8 +300,14 @@ CAMPOS = [
       "para abrir modelos. As DLLs que faltarem nessa pasta são procuradas na instalação do Slide 6.0 em Program Files.",
       "txt", prog="slide"),
     C("slide_estaca", "slide", "Representação da estaca", "", "microestaca",
-      "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca; espelho: região de concreto "
-      "(c = 50 kPa, φ = 40°) com a largura da estaca.", "opcao", prog="slide", opcoes=["microestaca", "espelho"]),
+      "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca. 'volume de concreto (c e φ)': "
+      "região de concreto com a largura da estaca, Mohr-Coulomb com o c e o φ abaixo (padrão c = 5000 kPa, "
+      "φ = 45°). 'volume de concreto (infinite strength)': mesma região, com o material Infinite Strength do Slide "
+      "(nenhuma superfície atravessa a estaca).", "opcao", prog="slide", opcoes=ESTACA_SLIDE),
+    C("slide_concreto_c", "slide", "Volume de concreto: coesão c", "kPa", 5000.0,
+      "Só com 'volume de concreto (c e φ)'.", prog="slide", minimo=0),
+    C("slide_concreto_phi", "slide", "Volume de concreto: ângulo de atrito φ", "°", 45.0,
+      "Só com 'volume de concreto (c e φ)'.", prog="slide", minimo=0, maximo=89),
     C("slide_forca_tirante", "slide", "Aplicação da força do tirante", "", "ativa",
       "ativa (Method A): tirante protendido, capacidades admissíveis; passiva (Method B): capacidades últimas.",
       "opcao", prog="slide", opcoes=["ativa", "passiva"]),
@@ -278,7 +343,7 @@ CAMADAS_PADRAO = [
 
 POR_CHAVE = {c["k"]: c for c in CAMPOS}
 CHAVES_VARIAR = ["n_linhas", "z1", "vao", "s", "alfa", "qs", "folga_livre", "folga_bulbo", "cord_extra",
-                 "f_protensao", "folga_ficha", "viga_topo"]
+                 "f_protensao", "folga_ficha", "viga_topo", "aco"]
 GAMMA_W = 10.0
 
 
@@ -291,13 +356,32 @@ def padrao(programa="ambos"):
     return p
 
 
+def so_programa(texto, programa):
+    """Tira do texto o que é só do outro programa: o programa do PLAXIS não fala do Slide e vice-versa.
+    Remove parênteses e frases que citam o outro; 'PLAXIS/Slide' vira o nome do programa atual."""
+    import re
+    if not texto or programa not in ("plaxis", "slide"):
+        return texto
+    atual, outro = ("PLAXIS", "Slide") if programa == "plaxis" else ("Slide", "PLAXIS")
+    t = re.sub(r"PLAXIS ?/ ?Slide|PLAXIS ou (o )?Slide|PLAXIS e (o )?Slide", atual, texto)
+    t = re.sub(r"\s*\([^()]*\b" + outro + r"\b[^()]*\)", "", t)
+    frases = re.split(r"(?<=[.;])\s+", t)
+    t = " ".join(f for f in frases if not re.search(r"\b" + outro + r"\b", f))
+    return t.strip()
+
+
 def esquema(programa):
     """O que a interface precisa para montar o formulário."""
     grupos = [g for g in GRUPOS if g[0] not in ("plaxis", "slide") or g[0] == programa]
+    campos = []
+    for c in CAMPOS:
+        if c["prog"] in ("ambos", programa):
+            campos.append(dict(c, rot=so_programa(c["rot"], programa), ajuda=so_programa(c["ajuda"], programa)))
+    cols = [x for x in CAMADA_COLUNAS if not (programa == "slide" and x[0] == "Rinter")]
     return {"programa": programa,
-            "grupos": [{"id": g, "titulo": t, "texto": x} for g, t, x in grupos],
-            "campos": [c for c in CAMPOS if c["prog"] in ("ambos", programa)],
-            "camada_colunas": [{"k": k, "rot": r, "un": u, "tipo": t} for k, r, u, t in CAMADA_COLUNAS],
+            "grupos": [{"id": g, "titulo": t, "texto": so_programa(x, programa)} for g, t, x in grupos],
+            "campos": campos,
+            "camada_colunas": [{"k": k, "rot": so_programa(r, programa), "un": u, "tipo": t} for k, r, u, t in cols],
             "tipos_solo": list(TIPOS_SOLO), "padrao": padrao(programa)}
 
 
@@ -336,6 +420,18 @@ def normalizar(p):
     prog = p.get("programa", "ambos")
     base = padrao(prog)
     base.update({k: v for k, v in p.items() if v is not None})
+    # projetos gravados antes das listas suspensas novas
+    if "tirante_uso" not in p and _num(p.get("FS_aco")) is not None:
+        base["tirante_uso"] = "provisório" if _num(p["FS_aco"]) <= 1.5 + 1e-9 else "permanente"
+    ms = base.get("modelos_solo")
+    if isinstance(ms, list) or (isinstance(ms, str) and ms not in MODELOS_SOLO):
+        itens = [str(x).upper() for x in (ms if isinstance(ms, list) else lista(ms))]
+        base["modelos_solo"] = "MC e HS" if {"MC", "HS"} <= set(itens) else ("HS" if itens == ["HS"] else "MC")
+    if not isinstance(base.get("malha"), str) or base["malha"] not in MALHAS:
+        x = _num(base.get("malha")) or 0.05
+        base["malha"] = min(MALHAS, key=lambda k: abs(MALHAS[k] - x))
+    if base.get("slide_estaca") == "espelho":
+        base["slide_estaca"] = "volume de concreto (c e φ)"
     erros = []
     for c in CAMPOS:
         if c["k"] not in base:
@@ -490,11 +586,16 @@ def derivados(p):
             f"NBR 6118 modelo I: fctd = 0,21 · fck^(2/3) / 1,4 = {br(fctd, 3)} MPa; círculo trocado por quadrado de mesma "
             f"área: bw = D · √π / 2 = {br(bw, 3)} m, d = 0,9 · bw = {br(dd, 3)} m; Vc0 = 0,6 · fctd · bw · d = {br(Vc, 1)} kN")
     # aço
+    uso = p.get("tirante_uso", "permanente")
+    FSa = FS_ACO_USO.get(uso, 1.75)
+    add("FS_aco", "Fator de segurança do aço", FSa, "", f"NBR 5629, tirante {uso}: FS = {br(FSa, 2)}")
     Ap, fptk = CORDOALHAS[p["cordoalha"]]
-    Tadm = 0.9 * fptk * 1000 * Ap * 1e-6 / p["FS_aco"]
-    add("A_cord", "Área de uma cordoalha", Ap, "mm²", f"{p['cordoalha']}: A = {br(Ap, 1)} mm², fptk = {br(fptk, 0)} MPa")
+    fpyk = 0.9 * fptk
+    Tadm = 0.9 * fpyk * 1000 * Ap * 1e-6 / FSa
+    add("A_cord", "Área de uma cordoalha", Ap, "mm²",
+        f"{p['cordoalha']}: A = {br(Ap, 1)} mm², f_ptk = {br(fptk, 0)} MPa, f_yk = 0,9 · f_ptk = {br(fpyk, 0)} MPa")
     add("T_adm_cordoalha", "Carga admissível por cordoalha", Tadm, "kN",
-        f"T_adm = 0,9 · fptk · A / FS = 0,9 · {br(fptk, 0)} · {br(Ap, 1)}·10⁻³ / {br(p['FS_aco'])} = {br(Tadm, 1)} kN")
+        f"T_adm = 0,9 · f_yk · A / FS = 0,9 · {br(fpyk, 0)} · {br(Ap, 1)}·10⁻³ / {br(FSa, 2)} = {br(Tadm, 1)} kN")
     EAc = p["E_aco"] * 1e6 * Ap * 1e-6
     add("EA_cordoalha", "Rigidez axial de uma cordoalha", EAc, "kN",
         f"EA = E · A = {br(p['E_aco'], 0)}·10⁶ · {br(Ap, 1)}·10⁻⁶ = {br(EAc, 0)} kN")
@@ -548,6 +649,11 @@ def parametros(p):
     par["M_Rd_estaca"] = p["M_Rd"] or None
     par["T_adm_cordoalha"] = d["T_adm_cordoalha"]
     par["EA_cordoalha"] = d["EA_cordoalha"]
+    par["cordoalha"] = p["cordoalha"]
+    par["FS_aco"] = d["FS_aco"]
+    par["tirante_uso"] = p.get("tirante_uso", "permanente")
+    par["barras"] = barras_para(p)
+    par["E_barra"] = p.get("E_barra", 206.0)
     par["EI_parede"] = d["EI_parede"]
     par["precos"] = {k[3:]: p[k] for k in p if k.startswith("pr_")}
     par["precos"]["sobra_cordoalha"] = p["sobra_cordoalha"]
@@ -559,15 +665,35 @@ def parametros(p):
     return par
 
 
+def barras_para(p):
+    """Barras do catálogo que o programa pode usar (uso, família ou barra escolhida), da menor carga para a maior."""
+    uso = "permanente" if p.get("tirante_uso", "permanente") == "permanente" else "provisorio"
+    fam = p.get("barra_familia", TODAS_FAMILIAS)
+    esc = p.get("barra_bitola", AUTO_BARRA)
+    out = []
+    for t in _catalogo().TIRANTES:
+        if t["tipo"] != "Barra" or t["tipo_tirante"] != uso:
+            continue
+        if esc != AUTO_BARRA:
+            if nome_barra(t) != esc:
+                continue
+        elif fam != TODAS_FAMILIAS and t["fornecedor"] != fam:
+            continue
+        out.append(t)
+    return sorted(out, key=lambda t: (t["carga_trabalho_kN"], t["peso_kg_m"]))
+
+
 def grade(p):
     """Listas a combinar. viga_topo: 0 = sem viga; 1 = com viga e a 1.ª linha abaixo dela, em longarina própria,
     na profundidade z1; 2 = com viga e uma linha ancorada na própria viga (z = h/2), mais as demais a partir de z1
     (n_linhas conta a linha da viga). Com viga, z1 precisa ficar a pelo menos h + folga do topo."""
-    g = {k: list(p["v_" + k]) for k in CHAVES_VARIAR if k != "viga_topo"}
+    g = {k: list(p["v_" + k]) for k in CHAVES_VARIAR if k not in ("viga_topo", "aco")}
     op = p.get("viga_topo", "com viga")
     modo = p.get("linha1_viga", "comparar as duas")
     com = [2] if modo == "na viga" else ([1] if modo.startswith("abaixo") else [1, 2])
     g["viga_topo"] = [0] if op == "sem viga" else (com if op == "com viga" else [0] + com)
+    ta = p.get("tirante_aco", "cordoalha")
+    g["aco"] = ["cordoalha", "barra"] if ta.startswith("comparar") else [ta]
     if op != "sem viga":
         zmin = p["h_viga"] + p.get("folga_viga_linha1", 0.5)
         if not any(z >= zmin - 1e-9 for z in g["z1"]):

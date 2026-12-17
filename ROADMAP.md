@@ -15,7 +15,16 @@ Legenda: [x] feito · [ ] a fazer · **prioridade** em negrito.
 - [x] Prints na memória: desenhos do modelo, das fases e dos resultados; telas reais do Slide (modelo no
       Slide.exe da área de trabalho, resultado Spencer no SlideInterpret), testadas no Slide 6.0 em 15/12/2026.
 
+## Feito (17/12/2026)
+- [x] Tirante provisório/permanente, barra ou cordoalha (catálogo Solotrat), T_adm com f_yk (E1).
+- [x] Quadro de decisão (3 escolhas distintas + 3 de cada tipo + melhor de cada caso), equações em LaTeX.
+- [x] Prints das tabelas Material/Support Properties do Slide; estaca como volume de concreto.
+
 ## Próximo
+- [ ] **Slide: Infinite Strength e aderência Material Dependent** (precisa de um .slim de exemplo salvo pelo Slide).
+- [ ] Achados da análise crítica de 15/12 que o Victor escolher (fator de carga, correção pela força do
+      PLAXIS, cortante/γf/axial da estaca, recalque × levantamento, contorno 3,5H, demanda nos tirantes no Slide,
+      mais pontos de Pareto, referências).
 - [ ] **Primeira rodada real no PLAXIS 2D** com o exemplo genérico: conferir os itens [não testado]
       (placa, interfaces, tirantes, bulbos, carga, protensão, HS, mola da viga no topo, export de imagens
       do Output) e ajustar grafias da API.
@@ -34,7 +43,8 @@ Legenda: [x] feito · [ ] a fazer · **prioridade** em negrito.
 - [ ] Sobrecarga em faixa (Boussinesq) no cálculo manual.
 - [ ] Verificação da estaca à flexão com armadura dimensionada (hoje compara com M_Rd informado).
 - [ ] Punção/flexão da longarina e da viga de coroamento.
-- [ ] Estabilidade global de Kranz como verificação manual adicional.
+- [ ] Estabilidade global de Kranz como verificação manual adicional, com as duas opções de força
+      (só os tirantes ancorados além do bloco, Ranke-Ostermayer; ou todas as linhas, simplificação conservadora).
 
 ## Programas
 - [ ] PLAXIS: deslocamento por fase e envoltória de momentos na memória; opção de malha refinada.

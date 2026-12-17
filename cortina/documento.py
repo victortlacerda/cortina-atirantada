@@ -349,7 +349,17 @@ def para_pdf(tex: Path, html_arq: Path, log=print):
 
 
 # ------------------------------------------------------------------ Word
+def _mathtext(latex):
+    """O matplotlib (mathtext) não conhece alguns comandos do LaTeX: troca pelos equivalentes."""
+    import re
+    t = re.sub(r"\\text\{([^}]*)\}", lambda m: r"\mathrm{" + m.group(1).replace(" ", r"\ ") + "}", latex)
+    t = t.replace(r"\left", "").replace(r"\right", "").replace(r"\!", "").replace(r"\;", r"\ ")
+    t = t.replace(r"\geq", r"\geq").replace(r"\Rightarrow", r"\Rightarrow")
+    return t
+
+
 def _eq_png(latex, dpi=220):
+    latex = _mathtext(latex)
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

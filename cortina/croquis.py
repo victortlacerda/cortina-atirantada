@@ -55,7 +55,7 @@ def dados_de_alternativa(p, item, titulo=None):
     tir = []
     for li in r["linhas"]:
         tir.append({"nome": li["nome"], "z": li["z"], "alfa": alt["alfa"], "L_livre": li["L_livre"], "L_bulbo": li["L_bulbo"],
-                    "D_bulbo": p["D_bulbo"], "s": alt["s"], "n_cord": li["n_cord"], "T": li["T"],
+                    "D_bulbo": p["D_bulbo"], "s": alt["s"], "n_cord": li["n_cord"], "aco": li.get("aco_curto") or f"{li['n_cord']} cord.", "T": li["T"],
                     "L_cunha": li["L_cunha"], "folga": li["folga_cunha"]})
     return {"titulo": titulo or "", "H": H, "D": D, "D_estaca": p["D_estaca"], "s_estaca": p["s_estaca"],
             "q": p["q"], "zw": p["zw"] if p["zw"] < H + D + 3 else None, "camadas": camadas,
@@ -207,7 +207,7 @@ def corte(d, arquivo):
         ax.plot([x1, x2], [z1, z2], color=AZUL, lw=6, solid_capstyle="round", zorder=4)
         ax.plot(0, t["z"], "o", color=AZUL, ms=7, zorder=5)
         ax.text(x2 + 0.3, z2, f"{t['nome']}: livre {br(t['L_livre'])} + bulbo {br(t['L_bulbo'])} m, "
-                f"{t['alfa']:.0f}°, {t['n_cord']} cord.", fontsize=8, va="center", zorder=6,
+                f"{t['alfa']:.0f}°, {t.get('aco') or str(t['n_cord']) + ' cord.'}", fontsize=8, va="center", zorder=6,
                 bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
         ax.text(-0.5, t["z"], f"{t['nome']} −{br(t['z'])}", ha="right", va="center", fontsize=8.5, fontweight="bold")
     # escavação, cotas
@@ -260,7 +260,7 @@ def tirantes_eixo(d, arquivo):
         cota(0, L, y + 0.8, f"comprimento total {br(L)} m")
         Ttxt = f"T = {br(t['T'], 0)} kN" if t.get("T") else ""
         ax.text(-4.5, y - 0.3, t["nome"], fontsize=11, fontweight="bold", va="center")
-        ax.text(-4.5, y + 0.15, f"cabeça a −{br(t['z'])} m\nα = {t['alfa']:.0f}° · {t['n_cord']} cordoalhas\n"
+        ax.text(-4.5, y + 0.15, f"cabeça a −{br(t['z'])} m\nα = {t['alfa']:.0f}° · {t.get('aco') or str(t['n_cord']) + ' cord.'}\n"
                 f"{Ttxt} (s = {br(t['s'])} m)", fontsize=8.5, va="top")
     ax.set_title("Tirantes ao longo do próprio eixo, em escala: o bulbo começa depois da cunha ativa mais a folga",
                  fontsize=10.5, loc="left")

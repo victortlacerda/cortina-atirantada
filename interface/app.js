@@ -25,7 +25,35 @@ async function api(url, corpo) {
 }
 
 // ------------------------------------------------------------------ formulário
+// lista com opções conhecidas: caixas de marcar (+ "outros valores" digitados, quando a lista aceita números livres)
+function campoMulti(c, valor) {
+  const itens = lista(Array.isArray(valor) ? valor.join(", ") : valor ?? "");
+  const mesmo = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+    || (isFinite(num(a, NaN)) && num(a, NaN) === num(b, NaN));
+  const oculto = el("input", { id: "f_" + c.k, type: "hidden", value: itens.join(", ") });
+  const caixas = c.opcoes.map((o) => {
+    const cb = el("input", { type: "checkbox", value: o });
+    cb.checked = itens.some((v) => mesmo(v, o));
+    return cb;
+  });
+  const extras = itens.filter((v) => !c.opcoes.some((o) => mesmo(v, o)));
+  const outros = c.livre ? el("input", { type: "text", class: "outros", placeholder: "outros valores",
+    value: extras.join(", ") }) : null;
+  const atualizar = () => {
+    oculto.value = [...caixas.filter((x) => x.checked).map((x) => x.value), ...(outros ? lista(outros.value) : [])].join(", ");
+    agendar();
+  };
+  caixas.forEach((x) => x.addEventListener("change", atualizar));
+  if (outros) outros.addEventListener("input", atualizar);
+  const grupo = el("div", { class: "multi" }, ...caixas.map((x) => el("label", { class: "marca" }, x, " " + x.value)),
+    outros, oculto);
+  grupo.addEventListener("focusin", () => { grupoAtivo = c.g; desenhar(); });
+  return el("div", { class: "campo largo" }, el("label", {}, c.rot), grupo, el("span", { class: "un" }, c.un || ""),
+    c.ajuda ? el("div", { class: "ajuda" }, c.ajuda) : null);
+}
+
 function campoHTML(c, valor) {
+  if (c.tipo === "lista" && c.opcoes) return campoMulti(c, valor);
   let inp;
   if (c.tipo === "opcao") {
     inp = el("select", { id: "f_" + c.k });
@@ -93,6 +121,8 @@ function montarFormulario(proj) {
   f.innerHTML = "";
   ESQ.grupos.forEach((g, i) => {
     const corpo = el("div", { class: "corpo" }, el("p", { class: "texto-grupo" }, g.texto));
+    if (g.id === "tirante") corpo.append(el("p", {}, el("a", { href: "/static/tirantes.html", target: "_blank", class: "botao-link" },
+      "Tabela de tirantes (barras, fios e cordoalhas, provisórios e permanentes)")));
     if (g.id === "solo") corpo.append(tabelaCamadas(proj.camadas || []));
     else if (g.id === "sondagem") corpo.append(tabelaSondagem(proj.sondagem || []));
     for (const c of ESQ.campos.filter((c) => c.g === g.id)) corpo.append(campoHTML(c, proj[c.k] ?? c.padrao));
@@ -408,6 +438,7 @@ async function iniciar() {
   document.title = `Cortina atirantada · ${nome}`;
   $("#bt-rodar").textContent = `Rodar no ${nome}`;
   $("#rot-rodar").textContent = `Rodar no ${nome}`;
+  $("#rodape-prog").textContent = `programa do ${nome}`;
   montarFormulario(ESQ.padrao);
   const sel = $("#lista-projetos");
   for (const n of await api("/api/projetos")) sel.append(el("option", { value: n }, n));

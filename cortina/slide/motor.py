@@ -178,7 +178,7 @@ class MotorSlide:
     descricao_metodo = ("equilíbrio limite (Spencer e GLE/Morgenstern-Price governam; Bishop, Janbu e os demais como "
                         "informação; Fellenius e Bishop simplificado só na busca circular, porque só valem para "
                         "círculo), busca circular (Grid Search + linha de foco) e não circular (Path Search + "
-                        "Optimize); tirantes como Grouted Tieback e estaca como Micro Pile ou região de concreto. "
+                        "Optimize); tirantes como Grouted Tieback e estaca como Micro Pile ou volume de concreto. "
                         "O Slide não calcula deslocamento: o deslocamento mostrado é o da viga sobre apoio elástico.")
     limitacoes = ["Slide: o equilíbrio limite não usa rigidez nem etapas construtivas e não enxerga a protensão.",
                   "Slide: superfícies que não chegam ao terreno atrás da cortina (lentes na face) não governam."]
@@ -195,7 +195,7 @@ class MotorSlide:
     @staticmethod
     def assinatura(x):
         a, r = x["alt"], x["manual"]
-        return (a["s"], a["alfa"], r["D"], tuple((li["z"], li["n_cord"], li["L_livre"], li["L_bulbo"], li["qs"])
+        return (a["s"], a["alfa"], r["D"], tuple((li["z"], li.get("aco", li["n_cord"]), li["L_livre"], li["L_bulbo"], li["qs"])
                                                  for li in r["linhas"]))
 
     def premissas(self, p, der):
@@ -207,7 +207,10 @@ class MotorSlide:
             ["Busca não circular", f"Path Search com Optimize Surfaces; profundidade mínima {br(p['slide_prof_min'])} m", "entrada"],
             ["Estaca", (f"Micro Pile no eixo (x = D/2), resistência ao cisalhamento {br(der['V_estaca'], 1)} kN por estaca, "
                         f"espaçamento {br(p['s_estaca'])} m, força passiva") if p["slide_estaca"] == "microestaca"
-             else f"região de concreto (c = 50 kPa, φ = 40°, γ = 25) com largura max(D; 1,0 m)", "entrada / seção 3"],
+             else ("volume de concreto com o material Infinite Strength do Slide, largura max(D; 1,0 m)"
+                   if "infinite" in p["slide_estaca"] else
+                   f"volume de concreto (Mohr-Coulomb, c = {br(p.get('slide_concreto_c', 5000.0), 0)} kPa, "
+                   f"φ = {br(p.get('slide_concreto_phi', 45.0), 0)}°, γ = 25) com largura max(D; 1,0 m)"), "entrada / seção 3"],
             ["Tirantes", "Grouted Tieback; " + ("força ativa (Method A): tração = T_adm do aço, aderência = π·D·q_s/FS_b"
                                                 if p["slide_forca_tirante"] == "ativa" else
                                                 "força passiva (Method B): capacidades últimas (tração = FS_aço · T_adm; aderência = π·D·q_s)"),

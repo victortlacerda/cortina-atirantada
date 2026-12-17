@@ -35,6 +35,11 @@ NOMES_ESC = {"melhor_reprovada": "Melhor entre as reprovadas (NÃO aprovada)", "
 br = E.br
 
 
+def L(x, n=2):
+    """Número para dentro de uma equação LaTeX (vírgula decimal sem espaço)."""
+    return br(x, n).replace(".", "{.}").replace(",", "{,}")
+
+
 def _valor_campo(c, v):
     if c["tipo"] == "lista":
         return ", ".join(br(x, 2) if isinstance(x, float) else str(x) for x in v)
@@ -47,11 +52,18 @@ def secao_entradas(doc, p, programa):
     doc.h(1, "2. Dados informados pelo usuário")
     doc.p("Tudo o que está nesta seção foi digitado (ou confirmado) pelo usuário na tela de entrada. Valores em branco "
           "foram completados com o padrão mostrado na tela.")
+    n = 0
+
+    def sub(titulo):
+        nonlocal n
+        n += 1
+        t = titulo.split(". ", 1)[1] if titulo[:1].isdigit() else titulo
+        doc.h(2, f"2.{n} {t}")
     for gid, titulo, texto in E.GRUPOS:
         if gid in ("plaxis", "slide") and gid != programa:
             continue
         if gid == "solo":
-            doc.h(2, titulo)
+            sub(titulo)
             doc.tab(["Camada", "Tipo", "Espessura (m)", "γ (kN/m³)", "γsat (kN/m³)", "c' (kPa)", "φ' (°)", "E (MPa)",
                      "ν", "N_SPT"],
                     [[c["nome"], c["tipo"], br(c["espessura"]), br(c["gamma"], 1), br(c.get("gamma_sat") or c["gamma"], 1),
@@ -61,22 +73,42 @@ def secao_entradas(doc, p, programa):
             continue
         if gid == "sondagem":
             if p.get("sondagem"):
-                doc.h(2, titulo)
+                sub(titulo)
                 doc.tab(["Profundidade (m)", "N_SPT"], [[br(s["prof"]), br(s["N"], 0)] for s in p["sondagem"]])
             continue
         campos = [c for c in E.CAMPOS if c["g"] == gid and c["k"] in p and c["prog"] in ("ambos", programa)]
         if not campos:
             continue
-        doc.h(2, titulo)
-        doc.tab(["Item", "Valor", "Unidade"], [[c["rot"], _valor_campo(c, p[c["k"]]), c["un"]] for c in campos])
+        sub(titulo)
+        doc.tab(["Item", "Valor", "Unidade"], [[E.so_programa(c["rot"], programa), _valor_campo(c, p[c["k"]]), c["un"]] for c in campos])
+
+
+def secao_variar(p, programa):
+    """Número da subseção 'Alternativas a estudar' dentro da seção 2 (mesma contagem de secao_entradas)."""
+    n = 0
+    for gid, _, _ in E.GRUPOS:
+        if gid in ("plaxis", "slide") and gid != programa:
+            continue
+        if gid == "sondagem" and not p.get("sondagem"):
+            continue
+        if gid not in ("solo", "sondagem") and not any(c["g"] == gid and c["k"] in p and c["prog"] in ("ambos", programa)
+                                                      for c in E.CAMPOS):
+            continue
+        n += 1
+        if gid == "variar":
+            return n
+    return n
 
 
 def secao_adotados(doc, adot, motor, p, der):
     doc.h(1, "3. Valores adotados e calculados pelo programa")
     doc.p("Valores que o usuário não digitou: saem das entradas por fórmula (mostrada ao lado) ou são premissas do "
           "programa. Confira cada um.")
+    prog = motor.nome if motor else p.get("programa", "")
+    outro = {"plaxis": "Slide", "slide": "PLAXIS"}.get(prog, "#")
     doc.tab(["Item", "Valor", "Unidade", "Como foi obtido"],
-            [[a["rot"], br(a["valor"], 3), a["un"], a["conta"]] for a in adot])
+            [[E.so_programa(a["rot"], prog), br(a["valor"], 3), a["un"], E.so_programa(a["conta"], prog)]
+             for a in adot if outro not in a["rot"]])
     doc.h(2, "Premissas do método manual (pré-dimensionamento)")
     doc.lista([
         "Empuxo ativo de Rankine com coesão: σ'a = Ka (q + σ'v) − 2 c' √Ka ≥ 0; peso submerso abaixo do NA.",
@@ -88,7 +120,8 @@ def secao_adotados(doc, adot, motor, p, der):
         "Trecho livre: o bulbo começa além da cunha ativa (plano a 45° + φ'/2 a partir do pé da escavação) mais a folga "
         f"max({br(p['folga_cunha_abs'])} m; {br(p['folga_cunha_H'])} · H), e nunca menos que o livre mínimo.",
         "Bulbo: π · D · L_b · q_s / FS_b ≥ T (NBR 5629), q_s médio ao longo do bulbo pelo método da alternativa.",
-        "Aço: n cordoalhas · T_adm ≥ T; T = T_h · s / cos α (força no eixo do tirante).",
+        "Aço: n cordoalhas · T_adm ≥ T (ou a barra do catálogo com carga de trabalho ≥ T); T = T_h · s / cos α "
+        "(força no eixo do tirante); T_adm = 0,9 · f_yk · A / FS, FS = 1,75 (permanente) ou 1,50 (provisório).",
         "Deslocamento e momento: viga sobre apoio elástico-plástico (Schmitt, 1995), situação final, sem sequência construtiva.",
     ])
     if motor:
@@ -124,22 +157,26 @@ def secao_tensoes(doc, perfil, p):
     pap = (p["fator_aparente"] * Pa + Pw) / p["H"]
     doc.p(f"Resultante do empuxo ativo efetivo de 0 a H: P'a = ∫σ'a dz = **{br(Pa, 1)} kN/m**. "
           f"Empuxo d'água líquido de 0 a H: P_w = **{br(Pw, 1)} kN/m**.")
+    doc.p("Empuxo ativo efetivo de Rankine em cada profundidade, com coesão:")
+    doc.eq(r"\sigma'_a = K_a\,(q + \sigma'_v) - 2\,c'\sqrt{K_a} \geq 0, \qquad K_a = \tan^2\!\left(45^\circ - \frac{\varphi'}{2}\right)")
     doc.p(f"Diagrama aparente: p_a = ({br(p['fator_aparente'])} · {br(Pa, 1)} + {br(Pw, 1)}) / {br(p['H'])} = **{br(pap, 2)} kPa**.")
+    doc.eq(r"p_a = \frac{f \cdot P'_a + P_w}{H} = \frac{" + f"{L(p['fator_aparente'])} \\cdot {L(Pa, 1)} + {L(Pw, 1)}}}{{{L(p['H'])}}}"
+           + f" = {L(pap, 2)}\\ \\text{{kPa}}")
 
 
 def tabela_analisadas(doc, analisadas, por_id, p, motor):
     doc.h(1, f"6. Alternativas calculadas no {motor.rotulo if motor else 'programa'}: fator de segurança e deslocamento")
     if not analisadas:
         doc.p("Nenhuma alternativa foi levada ao programa (só triagem). O deslocamento abaixo é a estimativa da viga sobre "
-              "apoio elástico; o fator de segurança global sai do PLAXIS ou do Slide.")
+              f"apoio elástico; o fator de segurança global sai do {motor.rotulo if motor else 'programa'}.")
         return
-    doc.p(f"Critérios: FS ≥ {br(p['FS_min'])}; δ/H ≤ {br(p['delta_H_max_pct'])} %; recalque ≤ {br(p['recalque_max_mm'], 0)} mm "
-          f"(PLAXIS); momento ≤ M_Rd = {br(p['M_Rd'], 0)} kN·m por estaca; força nos tirantes ≤ T_adm do aço e do bulbo.")
+    rec = f"recalque ≤ {br(p['recalque_max_mm'], 0)} mm; " if p.get("recalque_max_mm") and motor and motor.nome == "plaxis" else ""
+    doc.p(f"Critérios: FS ≥ {br(p['FS_min'])}; δ/H ≤ {br(p['delta_H_max_pct'])} %; {rec}momento ≤ M_Rd = {br(p['M_Rd'], 0)} kN·m por estaca; força nos tirantes ≤ T_adm do aço e do bulbo.")
     rows = []
     for h in analisadas:
         v = h["v"]
         rows.append([h["id"], h.get("variante") or "", br(h["custo"], 0), br(v["FS"], 3),
-                     br(v["u_max_mm"], 1), br(v["delta_H_pct"], 3), "PLAXIS" if v["delta_fonte"] == "programa" else "viga",
+                     br(v["u_max_mm"], 1), br(v["delta_H_pct"], 3), (motor.rotulo if motor else "programa") if v["delta_fonte"] == "programa" else "viga",
                      br(v["M_max"], 0), "aprovada" if v["aprovado"] else "reprovada: " + ", ".join(v["motivos"])])
     doc.tab(["Caso", "Variante", "Custo (R$/m)", "FS", "δ máx (mm)", "δ/H (%)", "δ por", "M (kN·m/estaca)", "Situação"], rows)
     doc.h(2, "Descrição das alternativas")
@@ -196,6 +233,17 @@ def capturar_telas_slide(d, p, log=print):
         log(f"  print do Slide: {d.name}, {nome.replace('_', ' ')}")
         if FP.capturar_slide(slim, alvo, exe_, log=log, metodo=None if nome == "modelo" else "Spencer"):
             prints.append({"arquivo": str(alvo), "legenda": leg})
+    # tabelas do próprio Slide (Info Viewer): Material Properties e Support Properties
+    legs = {"Material Properties": "Tabela de propriedades dos materiais do Slide (Material Properties, Info Viewer)",
+            "Support Properties": "Tabela de propriedades dos suportes do Slide (Support Properties, Info Viewer): "
+                                  "tirantes (Tensile Capacity = T_adm aço) e estaca"}
+    slim = d / "modelo_circular.slim"
+    alvos = {k: d / "figuras" / f"{v}.png" for k, v in FP.SECOES_INFO.items()}
+    if slim.exists() and any(str(a) not in feitos for a in alvos.values()):
+        log(f"  tabelas do Slide: {d.name}")
+        for nome, png in FP.tabelas_slide(slim, d / "figuras", exe, log=log).items():
+            if str(png) not in feitos:
+                prints.append({"arquivo": str(png), "legenda": legs[nome]})
     res["prints"] = prints
     arq_res.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
 
@@ -207,8 +255,8 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     doc.p(item["descricao"])
     H = r["H"]
     doc.h(2, f"{num}.1 Geometria")
-    doc.tab(["Tirante", "z (m)", "α (°)", "s (m)", "Cordoalhas", "L livre (m)", "L bulbo (m)", "L total (m)", "Protensão (kN)"],
-            [[li["nome"], br(li["z"]), br(alt["alfa"], 0), br(alt["s"]), li["n_cord"], br(li["L_livre"], 1),
+    doc.tab(["Tirante", "z (m)", "α (°)", "s (m)", "Aço", "L livre (m)", "L bulbo (m)", "L total (m)", "Protensão (kN)"],
+            [[li["nome"], br(li["z"]), br(alt["alfa"], 0), br(alt["s"]), li.get("aco") or li["n_cord"], br(li["L_livre"], 1),
               br(li["L_bulbo"], 1), br(li["L_livre"] + li["L_bulbo"], 1), br(li["protensao"], 0)] for li in r["linhas"]])
     doc.p(f"Estaca: D = {br(p['D_estaca'])} m a cada {br(p['s_estaca'])} m, comprimento H + ficha = {br(H)} + {br(r['D'])} = "
           f"**{br(H + r['D'])} m**. " + ("Com viga de coroamento " + f"{br(p['b_viga'])} × {br(p['h_viga'])} m"
@@ -220,14 +268,14 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         modo = par.get("viga_apoio", "nao")
         if modo == "fixo":
             doc.p("Viga como **apoio fixo no topo**: o topo não se desloca na horizontal (viga sobre apoio elástico com "
-                  "mola de 10⁹ kN/m/m; no PLAXIS, âncora de ponta fixa muito rígida)." +
+                  "mola de 10⁹ kN/m/m" + ("; no PLAXIS, âncora de ponta fixa muito rígida)." if programa == "plaxis" else ").") +
                   (f" No cálculo manual, o topo recebe a carga de 0 a z1/2: R = p_a · z1 / 2 = **{br(r['R_viga_topo'], 1)} kN/m**, "
                    "e o trecho acima da 1.ª linha passa a ser vão (p·z1²/8) em vez de balanço." if r.get("topo_fixo") else
                    " Com a 1.ª linha na própria viga, o cálculo manual deixa toda a carga nos tirantes (a favor da segurança)."))
         elif modo == "mola" and kv > 0:
             doc.p(f"Viga como **mola horizontal no topo**, k = {br(kv, 0)} kN/m por metro de cortina "
                   "(conta na seção de valores adotados). Entra na viga sobre apoio "
-                  "elástico e no PLAXIS; o cálculo manual ignora a mola (a favor da segurança).")
+                  "elástico" + (" e no PLAXIS" if programa == "plaxis" else "") + "; o cálculo manual ignora a mola (a favor da segurança).")
         else:
             doc.p("A viga **não** foi considerada como apoio no topo (opção do usuário): o cálculo é por metro de cortina e "
                   "a viga só entra no custo.")
@@ -242,19 +290,44 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         a = math.radians(alt["alfa"])
         rows.append([li["nome"], f"{br(li['trecho'][0])} a {br(li['trecho'][1])}", br(li["trecho"][1] - li["trecho"][0]),
                      br(li["Th_kN_m"], 1), f"{br(li['Th_kN_m'], 1)} · {br(alt['s'])} / cos {br(alt['alfa'], 0)}° = {br(li['T'], 1)}"])
+    l0 = r["linhas"][0]
+    doc.p(f"Força no eixo do tirante (exemplo da linha {l0['nome']}):")
+    doc.eq(r"T = \frac{T_h \cdot s}{\cos\alpha} = \frac{" + f"{L(l0['Th_kN_m'], 1)} \\cdot {L(alt['s'])}}}"
+           + f"{{\\cos {L(alt['alfa'], 0)}^\\circ}} = {L(l0['T'], 1)}\\ \\text{{kN}}")
     doc.tab(["Linha", "Influência (m)", "Altura (m)", "T_h (kN/m)", "T = T_h · s / cos α (kN)"], rows,
             "Fator de carga " + br(alt.get("fator_carga", 1.0)) + (" (corrigido pelo resultado do programa)"
                                                                      if alt.get("fator_carga", 1.0) != 1.0 else ""))
     doc.h(2, f"{num}.3 Aço")
-    doc.tab(["Linha", "T (kN)", "n mínimo = T / T_adm", "Cordoalhas adotadas", "T_adm aço (kN)", "T_adm / T"],
-            [[li["nome"], br(li["T"], 1), br(li["T"] / par["T_adm_cordoalha"], 2), li["n_cord"], br(li["T_adm_aco"], 1),
-              br(li["T_adm_aco"] / li["T"], 2)] for li in r["linhas"]],
-            f"T_adm por cordoalha = {br(par['T_adm_cordoalha'], 1)} kN; mínimo {p['cord_min']} cordoalhas; "
-            f"{alt['cord_extra']} cordoalha(s) extra.")
+    rot_cap = "T_adm aço (kN) (tensile capacity no Slide)" if programa == "slide" else "T_adm aço (kN)"
+    if alt.get("aco") == "barra":
+        doc.p(f"Tirante {par.get('tirante_uso', 'permanente')}, uma barra por tirante. Para cada linha o programa "
+              "escolheu, no catálogo Solotrat, a barra de MENOR carga de trabalho que atende T (a mais próxima da "
+              "necessária); no empate, a mais leve. A carga de trabalho do catálogo já é 0,9 · f_yk · A / FS "
+              f"(FS = {br(par.get('FS_aco', 1.75), 2)}).")
+        doc.eq(r"T_{adm} = \frac{0{,}9\, f_{yk}\, A}{FS} \geq T \qquad (\text{carga de trabalho do catálogo})")
+        doc.tab(["Linha", "T (kN)", "Barra adotada", "Escoamento (kN)", "Ruptura (kN)", rot_cap, "T_adm / T"],
+                [[li["nome"], br(li["T"], 1), li.get("aco", ""), br(li.get("T_esc") or 0, 0), br(li.get("T_rup") or 0, 0),
+                  br(li["T_adm_aco"], 1), br(li["T_adm_aco"] / li["T"], 2)] for li in r["linhas"]],
+                f"{alt['cord_extra']} bitola(s) acima da necessária.")
+    else:
+        Ap, fptk = E.CORDOALHAS.get(par.get("cordoalha", ""), (98.7, 1900.0))
+        doc.eq(r"T_{adm} = \frac{0{,}9\, f_{yk}\, A}{FS} = \frac{0{,}9 \cdot " + f"{L(0.9 * fptk, 0)} \\cdot {L(Ap, 1)}"
+               + r" \cdot 10^{-3}}{" + f"{L(par.get('FS_aco', 1.75))}}} = {L(par['T_adm_cordoalha'], 1)}\\ \\text{{kN}}"
+               + r", \qquad f_{yk} = 0{,}9\, f_{ptk}")
+        doc.eq(r"n = \max\left(\left\lceil \frac{T}{T_{adm}} \right\rceil;\ n_{min}\right) + n_{extra}")
+        doc.tab(["Linha", "T (kN)", "n mínimo = T / T_adm", "Cordoalhas adotadas", rot_cap, "T_adm / T"],
+                [[li["nome"], br(li["T"], 1), br(li["T"] / par["T_adm_cordoalha"], 2), li["n_cord"], br(li["T_adm_aco"], 1),
+                  br(li["T_adm_aco"] / li["T"], 2)] for li in r["linhas"]],
+                f"Tirante {par.get('tirante_uso', 'permanente')}: T_adm por cordoalha = 0,9 · f_yk · A / FS = "
+                f"{br(par['T_adm_cordoalha'], 1)} kN (f_yk = 0,9 · f_ptk; FS = {br(par.get('FS_aco', 1.75), 2)}); "
+                f"mínimo {p['cord_min']} cordoalhas; {alt['cord_extra']} cordoalha(s) extra.")
     doc.h(2, f"{num}.4 Trecho livre")
     doc.p(f"φ' médio de 0 a H = {br(r['phi_medio'], 1)}°; a cunha ativa parte do pé da escavação com θ = 45° + φ'/2 = "
           f"{br(r['theta'], 1)}°. Distância da cabeça até a cunha, ao longo do tirante: "
           f"L_c = (H − z) / (cos α · tan θ + sen α).")
+    doc.eq(r"\theta = 45^\circ + \frac{\bar{\varphi}'}{2} = " + f"{L(r['theta'], 1)}^\\circ, \\qquad "
+           r"L_c = \frac{H - z}{\cos\alpha \tan\theta + \sin\alpha}")
+    doc.eq(r"L_{livre} \geq \max(L_c + \text{folga};\ L_{livre,min})")
     doc.tab(["Linha", "L_c (m)", "Folga (m)", "Mínimo (m)", "Folga da alternativa (m)", "L livre adotado (m)"],
             [[li["nome"], br(li["L_cunha"]), br(li["folga_cunha"]), br(li["L_livre_min"]), br(alt["folga_livre"], 1),
               br(li["L_livre"], 1)] for li in r["linhas"]],
@@ -268,6 +341,12 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         rows.append([li["nome"], br(d["z_medio"]), d["solo"], br(d["N"], 1), br(d["sv"], 0), br(d["sr"], 0),
                      f"{br(d['q_ortigao'], 0)} / {br(d['q_falconi'], 0)} / {br(d['q_costa'], 0)}", br(li["qs"], 1),
                      br(Lb_nec, 2), br(li["L_bulbo"], 1), br(li["T_adm_bulbo"], 1)])
+    doc.eq(r"q_{s,Ortig\tilde{a}o} = 50 + 7{,}5\,N, \qquad q_{s,Falconi} = 10\,N, \qquad "
+           r"q_{s,Costa\ Nunes} = c' + \sigma'_r \tan\varphi'")
+    Lb0 = l0["T"] * p["FS_bulbo"] / (math.pi * p["D_bulbo"] * l0["qs"])
+    doc.eq(r"L_b = \frac{T \cdot FS_b}{\pi\, D\, q_s} = \frac{" + f"{L(l0['T'], 1)} \\cdot {L(p['FS_bulbo'])}}}"
+           + f"{{\\pi \\cdot {L(p['D_bulbo'])} \\cdot {L(l0['qs'], 1)}}} = {L(Lb0, 2)}\\ \\text{{m}}"
+           + f"\\ ({l0['nome']}), \\qquad T_{{adm,b}} = \\frac{{\\pi\\, D\\, L_b\\, q_s}}{{FS_b}}")
     doc.tab(["Linha", "z médio (m)", "Solo", "N_SPT", "σ'v (kPa)", "σ'r (kPa)", "Ortigão / Falconi / Costa Nunes (kPa)",
              "q_s adotado (kPa)", "L_b necessário (m)", "L_b adotado (m)", "T_adm bulbo (kN)"], rows,
             f"L_b = T · FS_b / (π · D · q_s), FS_b = {br(p['FS_bulbo'])}, D = {br(p['D_bulbo'])} m, mínimo {br(p['bulbo_min'])} m; "
@@ -276,6 +355,10 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     doc.p(f"Apoio livre em torno da última linha (z_n = {br(r['linhas'][-1]['z'])} m): a ficha mínima é a menor D em que o "
           f"momento do passivo / {br(p['FS_passivo'])} iguala o do ativo + água. Com D_min = **{br(r['Dmin'])} m**: "
           f"M_ativo = {br(r['Ma_ficha'], 1)} e M_passivo/FS = {br(r['Mp_ficha'], 1)} kN·m/m.")
+    doc.eq(r"\sum M_{ativo + \acute{a}gua} = \frac{\sum M_{passivo}}{FS_p} \;\Rightarrow\; D_{min} = "
+           + f"{L(r['Dmin'])}\\ \\text{{m}}")
+    doc.eq(f"D = \\max(D_{{min}};\\ {L(p['ficha_min'])}) + "
+           + f"{L(alt['folga_ficha'], 1)} = {L(r['D'])}\\ \\text{{m}}")
     doc.p(f"Ficha adotada = arredondar(max(D_min; {br(p['ficha_min'])}) + folga {br(alt['folga_ficha'], 1)}) = **{br(r['D'])} m**.")
     doc.h(2, f"{num}.7 Momento, deslocamento e forças pela viga sobre apoio elástico")
     doc.p(f"Estimativa manual do momento (comparação): balanço acima da 1.ª linha {br(r['M_bal'], 1)}, vão p·L²/10 "
@@ -331,7 +414,52 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         doc.img(arq, leg, "elaborada pelo programa (croqui em escala)")
 
 
-def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem, log=print):
+def quadro_decisao(doc, num, esc, extras, familias, linhas_rank, por_id, analisadas, rot):
+    """Quadro para decidir: as três escolhas, mais 3 de cada tipo e a melhor de cada família comparada."""
+    lin = {l["id_alt"]: l for l in linhas_rank or []}
+
+    def fs(i):
+        v = [h["v"]["FS"] for h in analisadas if h["id_alt"] == i and h["v"].get("FS")]
+        return br(min(v), 3) if v else "—"
+
+    def delta(i):
+        v = [h["v"]["delta_H_pct"] for h in analisadas if h["id_alt"] == i and h["v"].get("delta_H_pct") is not None]
+        if v:
+            return br(max(v), 3)
+        return br(((por_id.get(i) or {}).get("viga") or {}).get("delta_H_pct"), 3)
+
+    def linha(papel, i, sec=""):
+        x, l = por_id.get(i) or {}, lin.get(i) or {}
+        return [papel, i, br(l.get("custo") or (x.get("manual") or {}).get("custo", {}).get("total"), 0),
+                br(l.get("margem_min"), 2), fs(i), delta(i), sec, x.get("descricao", "")]
+    cab = ["Papel", "Alternativa", "Custo (R$/m)", "Margem mínima", f"FS ({rot})", "δ/H (%)", "Seção", "Descrição"]
+    doc.h(1, f"{num}. Quadro de decisão")
+    doc.p("Margem mínima = menor folga entre os critérios (FS, deslocamento, momento e força nos tirantes): 1,00 é "
+          "o limite; 1,20 = 20 % de folga no critério mais apertado. As três escolhas são sempre alternativas "
+          "diferentes. Duas alternativas com a mesma geometria contam uma vez só.")
+    rows = []
+    for k in ("mais_economica", "equilibrada", "mais_conservadora"):
+        if k in esc:
+            rows.append(linha(f"**{NOMES_ESC[k]}**", esc[k], "passo a passo"))
+    faltam = [NOMES_ESC[k].lower() for k in ("mais_economica", "equilibrada", "mais_conservadora") if k not in esc]
+    if rows:
+        doc.tab(cab, rows, "As três escolhas (passo a passo completo nas seções seguintes).")
+    if faltam and rows:
+        doc.p("Não há alternativas aprovadas distintas suficientes para: " + ", ".join(faltam) + ".")
+    for k in ("mais_economica", "equilibrada", "mais_conservadora"):
+        ids = (extras or {}).get(k) or []
+        if ids:
+            doc.tab(cab, [linha(f"{NOMES_ESC[k]}: {j}.ª seguinte", i) for j, i in enumerate(ids, 2)],
+                    f"Mais {len(ids)} opção(ões) do tipo '{NOMES_ESC[k].lower()}', sem repetir as já listadas.")
+    if familias:
+        doc.p("Melhor solução de cada caso comparado (viga de coroamento e aço do tirante). Quando a família não tem "
+              "aprovada, aparece a reprovada de maior margem.")
+        doc.tab(cab, [linha(f.replace("viga: ", "Viga: ").replace("aço: ", "Aço: ")
+                            + ("" if v["aprovada"] else " (NÃO aprovada)"), v["id"]) for f, v in familias.items()])
+
+
+def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem, log=print,
+          extras=None, linhas_rank=None, familias=None):
     programa = motor.nome if motor else p.get("programa", "")
     rot = motor.rotulo if motor else "programa"
     meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
@@ -349,7 +477,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     doc.p(f"Estudar alternativas de cortina de estacas atirantada para escavação de H = {br(p['H'])} m e escolher a mais "
           f"econômica, a equilibrada e a mais conservadora entre as aprovadas. Combinações estudadas: **{total}**; "
           f"fecham no cálculo manual: **{len(itens)}**; calculadas no {rot}: **{len({h['id_alt'] for h in analisadas})}**.")
-    doc.lista(["Triagem: cada combinação das listas da seção 11 é dimensionada à mão (seção 3).",
+    doc.lista([f"Triagem: cada combinação das listas de 'Alternativas a estudar' (seção 2.{secao_variar(p, programa)}) é dimensionada à mão (seção 3).",
                "Deslocamento e momento estimados em toda alternativa pela viga sobre apoio elástico.",
                "Seleção: fronteira de Pareto custo × robustez; as escolhidas vão para o programa.",
                f"{rot}: " + (motor.descricao_metodo if motor else "não usado nesta rodada (só triagem)."),
@@ -391,7 +519,11 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
         doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
     tabela_analisadas(doc, analisadas, por_id, p, motor)
     num = 7
-    if not esc or "melhor_reprovada" in esc:
+    principais = {k: v for k, v in esc.items() if not k.startswith("familia:")}
+    if principais and "melhor_reprovada" not in principais:
+        quadro_decisao(doc, num, principais, extras, familias, linhas_rank, por_id, analisadas, rot)
+        num += 1
+    if not principais or "melhor_reprovada" in principais:
         doc.h(1, f"{num}. Nenhuma alternativa aprovada")
         doc.p("Nenhuma alternativa passou em todos os critérios. Veja os motivos na seção 6 e amplie as listas "
               "(mais linhas, espaçamento menor, ficha maior) ou revise os critérios."
@@ -399,10 +531,19 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                  if esc else ""))
         num += 1
     mostradas = {}
-    for chave in ("mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"):
+    ordem = ["mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"] + \
+        [k for k in esc if k.startswith("familia:")]
+    for chave in ordem:
         if chave not in esc or esc[chave] not in por_id:
             continue
+        if chave.startswith("familia:"):
+            f = chave[8:]
+            NOMES_ESC[chave] = ("Melhor solução " + f.replace("viga: ", "").replace("aço: ", "com ")
+                                + ("" if (familias or {}).get(f, {}).get("aprovada", True) else " (NÃO aprovada)"))
         if esc[chave] in mostradas:
+            if chave.startswith("familia:"):
+                doc.p(f"{NOMES_ESC[chave]}: é a alternativa {esc[chave]} da seção {mostradas[esc[chave]]}.")
+                continue
             doc.h(1, f"{num}. {NOMES_ESC[chave]}: {esc[chave]}")
             doc.p(f"É a mesma alternativa da seção {mostradas[esc[chave]]} ({esc[chave]}); o passo a passo está lá.")
             num += 1
@@ -415,10 +556,11 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     doc.h(1, f"{num}. Limitações")
     doc.lista(["Os parâmetros do solo e os preços são do usuário; a memória mostra de onde saiu cada número adotado.",
                "A viga sobre apoio elástico analisa só a situação final; serve para comparar alternativas e para dar a "
-               "ordem de grandeza do deslocamento quando o programa não o calcula (Slide).",
-               "O cálculo manual supõe camadas e NA horizontais e terreno horizontal dos dois lados.",
-               "Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API usada: "
-               "confira o modelo salvo (.p2dx) na primeira rodada."] + (motor.limitacoes if motor else []))
+               "ordem de grandeza do deslocamento" + (" (o Slide não calcula deslocamento)." if programa == "slide" else "."),
+               "O cálculo manual supõe camadas e NA horizontais e terreno horizontal dos dois lados."]
+              + (["Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API "
+                  "usada: confira o modelo salvo (.p2dx) na primeira rodada."] if programa == "plaxis" else [])
+              + (motor.limitacoes if motor else []))
     doc.referencias(REFERENCIAS + (REF_PROGRAMA.get(programa, [])))
     pm = pasta / "memoria"
     pm.mkdir(parents=True, exist_ok=True)

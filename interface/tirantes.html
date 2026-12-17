@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Tabela de tirantes</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 18px; color: #1b2430; }
+  h1 { font-size: 1.3em; margin: 0 0 6px; }
+  .filtros { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  .filtros label { font-size: .92em; }
+  table { border-collapse: collapse; width: 100%; font-size: .88em; }
+  th, td { border-bottom: 1px solid #d5dce5; padding: 4px 8px; text-align: right; white-space: nowrap; }
+  th { background: #eef2f7; position: sticky; top: 0; cursor: pointer; }
+  td.t, th.t { text-align: left; }
+  tr:hover td { background: #f6f9fd; }
+  .nota { font-size: .85em; color: #4a5565; white-space: pre-line; margin-top: 12px; }
+  .cont { font-size: .9em; color: #4a5565; }
+</style>
+</head>
+<body>
+<h1>Tabela de dimensionamento da parte metálica de tirantes</h1>
+<div class="cont">Fonte: Solotrat, tabelas "Tirante provisório" e "Tirante permanente". Clique no título de uma coluna para ordenar.
+Carga de trabalho = 0,9 · escoamento / FS (FS = 1,50 provisório; 1,75 permanente).</div>
+<div class="filtros">
+  <label>Uso <select id="uso"><option value="">todos</option><option value="provisorio">provisório</option><option value="permanente" selected>permanente</option></select></label>
+  <label>Tipo <select id="tipo"><option value="">todos</option><option>Barra</option><option>Fios</option><option>Cordoalha</option></select></label>
+  <label>Fabricante / aço <select id="fab"><option value="">todos</option></select></label>
+  <label>Carga necessária (kN) <input id="carga" type="number" min="0" step="1" style="width:90px"> <span class="cont">mostra só as que atendem, da mais próxima para a maior</span></label>
+  <span class="cont" id="n"></span>
+</div>
+<table><thead><tr id="cab"></tr></thead><tbody id="corpo"></tbody></table>
+<div class="nota" id="notas"></div>
+<script>
+const COLS = [["tipo_tirante", "Uso", 1], ["carga_trabalho_kN", "Carga de trabalho (kN)"], ["tipo", "Tipo", 1], ["fornecedor", "Fabricante / aço", 1],
+  ["bitola", "Bitola", 1], ["secao_mm2", "Seção (mm²)"], ["peso_kg_m", "Peso (kg/m)"], ["rutura_carga_kN", "Ruptura (kN)"],
+  ["rutura_tensao_kg_mm2", "Ruptura (kgf/mm²)"], ["escoamento_carga_kN", "Escoamento (kN)"], ["escoamento_tensao_kg_mm2", "Escoamento (kgf/mm²)"]];
+let DADOS = [], ordem = "carga_trabalho_kN", cresc = true;
+const $ = (s) => document.querySelector(s);
+const fmt = (v) => typeof v === "number" ? v.toLocaleString("pt-BR") : String(v).replace("provisorio", "provisório");
+function desenhar() {
+  const uso = $("#uso").value, tipo = $("#tipo").value, fab = $("#fab").value, carga = parseFloat($("#carga").value);
+  let ls = DADOS.filter((t) => (!uso || t.tipo_tirante === uso) && (!tipo || t.tipo === tipo) && (!fab || t.fornecedor === fab)
+    && (isNaN(carga) || t.carga_trabalho_kN >= carga));
+  const k = isNaN(carga) ? ordem : "carga_trabalho_kN";
+  ls.sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : a.peso_kg_m - b.peso_kg_m) * (cresc || !isNaN(carga) ? 1 : -1));
+  $("#corpo").innerHTML = ls.map((t) => "<tr>" + COLS.map(([c, , txt]) => `<td class="${txt ? "t" : ""}">${fmt(t[c])}</td>`).join("") + "</tr>").join("");
+  $("#n").textContent = `${ls.length} opção(ões)`;
+}
+fetch("/api/tirantes").then((r) => r.json()).then((d) => {
+  DADOS = d.tirantes; $("#notas").textContent = d.notas;
+  $("#cab").innerHTML = COLS.map(([c, r, txt]) => `<th class="${txt ? "t" : ""}" data-c="${c}">${r}</th>`).join("");
+  document.querySelectorAll("th").forEach((th) => th.onclick = () => { cresc = ordem === th.dataset.c ? !cresc : true; ordem = th.dataset.c; desenhar(); });
+  [...new Set(DADOS.map((t) => t.fornecedor))].forEach((f) => $("#fab").append(new Option(f, f)));
+  ["#uso", "#tipo", "#fab", "#carga"].forEach((s) => $(s).addEventListener("input", desenhar));
+  desenhar();
+});
+</script>
+</body>
+</html>

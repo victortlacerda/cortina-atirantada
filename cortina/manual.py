@@ -140,9 +140,10 @@ def avaliar(perfil, alt, par):
     linhas = []
     for k, z in enumerate(zs_t):
         T = Th[k] * alt["s"] / math.cos(a)
-        ncord = max(math.ceil(T / par["T_adm_cordoalha"] - 1e-9), par["cord_min"]) + int(alt["cord_extra"])
-        if ncord > par["cord_max"]:
+        aco = dimensionar_aco(T, alt, par)
+        if aco is None:
             return None
+        ncord = aco["n_cord"]
         L_cunha = max((H - z) / (math.cos(a) * math.tan(theta) + math.sin(a)), 0.0)
         Ll_min = max(L_cunha + folga, par["livre_min"])
         Ll = arred(Ll_min + alt["folga_livre"], pc)
@@ -159,11 +160,13 @@ def avaliar(perfil, alt, par):
             return None
         qs_pess = min(QS.qs_bulbo(m, perfil, z, alt["alfa"], Ll, Lb, par["atrito"])[0]
                       for m in par.get("qs_opcoes", [alt["qs"]]))
-        T_aco = ncord * par["T_adm_cordoalha"]
+        T_aco = aco["T_adm"]
         T_bulbo = math.pi * par["D_bulbo"] * Lb * qs / par["FS_bulbo"]
         linhas.append({"nome": f"T{k + 1}", "z": z, "Th_kN_m": round(Th[k], 2), "T": round(T, 1),
                        "trecho": (round(meio[k], 2), round(meio[k + 1], 2)),
-                       "n_cord": ncord, "L_livre": Ll, "L_livre_min": round(Ll_min, 2), "L_bulbo": Lb,
+                       "n_cord": ncord, "aco_tipo": aco["tipo"], "aco": aco["nome"], "aco_curto": aco["curto"],
+                       "EA": aco["EA"], "peso_kg_m": aco["peso_kg_m"], "T_esc": aco["T_esc"], "T_rup": aco["T_rup"],
+                       "aco_det": aco["det"], "L_livre": Ll, "L_livre_min": round(Ll_min, 2), "L_bulbo": Lb,
                        "T_adm_aco": round(T_aco, 1), "T_adm_bulbo": round(T_bulbo, 1),
                        "protensao": round(alt["f_protensao"] * T, 0),
                        "margem": round(min(T_aco, T_bulbo) / T, 3),
@@ -190,6 +193,35 @@ def avaliar(perfil, alt, par):
     return r
 
 
+def dimensionar_aco(T, alt, par):
+    """Aço de um tirante para a carga de projeto T (kN). Cordoalha: n = máx(⌈T / T_adm⌉; mínimo) + extras.
+    Barra: a de menor carga de trabalho do catálogo que atende T (empate: a mais leve), subindo 'cord_extra' bitolas."""
+    extra = int(alt.get("cord_extra", 0))
+    if alt.get("aco", "cordoalha") == "barra":
+        ok = [b for b in par.get("barras", []) if b["carga_trabalho_kN"] >= T - 1e-6]
+        if len(ok) <= extra:
+            return None
+        b = ok[extra]
+        E = par.get("E_barra", 206.0)
+        diam = b["bitola"].replace("1 ø", "ø").replace(" ", "")
+        return {"tipo": "barra", "n_cord": 1, "nome": f"barra {b['fornecedor']} {diam}", "curto": f"barra {diam}",
+                "T_adm": float(b["carga_trabalho_kN"]), "EA": E * 1e6 * b["secao_mm2"] * 1e-6,
+                "peso_kg_m": b["peso_kg_m"], "T_esc": b["escoamento_carga_kN"], "T_rup": b["rutura_carga_kN"],
+                "det": (f"catálogo Solotrat ({par.get('tirante_uso', 'permanente')}): {b['fornecedor']} {b['bitola']}, "
+                        f"A = {b['secao_mm2']:.0f} mm², escoamento {b['escoamento_carga_kN']} kN, ruptura "
+                        f"{b['rutura_carga_kN']} kN, carga de trabalho {b['carga_trabalho_kN']} kN ≥ T = {T:.1f} kN"
+                        + (f" ({extra} bitola(s) acima da necessária)" if extra else ""))}
+    Tc = par["T_adm_cordoalha"]
+    n = max(math.ceil(T / Tc - 1e-9), par["cord_min"]) + extra
+    if n > par["cord_max"]:
+        return None
+    Ap = {"12,7 mm CP-190 RB": 98.7, "15,2 mm CP-190 RB": 140.0}.get(par.get("cordoalha", ""), 98.7)
+    return {"tipo": "cordoalha", "n_cord": n, "nome": f"{n} cordoalhas {par.get('cordoalha', '')}".strip(),
+            "curto": f"{n}φ", "T_adm": n * Tc, "EA": n * par["EA_cordoalha"], "peso_kg_m": round(n * Ap * 7.85e-3, 3),
+            "T_esc": round(n * 0.9 * 1.9 * Ap, 1), "T_rup": round(n * 1.9 * Ap, 1),
+            "det": f"n = máx(⌈{T:.1f} / {Tc:.1f}⌉; {par['cord_min']}) + {extra} = {n} cordoalhas; T_adm = {n} · {Tc:.1f} = {n * Tc:.1f} kN"}
+
+
 def composicao(r, s_horiz, par):
     """Custo por metro de cortina: [item, quantidade, unidade, preço unitário (R$), subtotal (R$/m)]."""
     P = par["precos"]
@@ -197,7 +229,10 @@ def composicao(r, s_horiz, par):
     n_long = n - (1 if r.get("linha_na_viga") else 0)
     De, se = par["D_estaca"], par["s_estaca"]
     L_furo = sum(li["L_livre"] + li["L_bulbo"] for li in r["linhas"]) / s_horiz
-    L_cord = sum(li["n_cord"] * (li["L_livre"] + li["L_bulbo"] + P["sobra_cordoalha"]) for li in r["linhas"]) / s_horiz
+    L_cord = sum(li["n_cord"] * (li["L_livre"] + li["L_bulbo"] + P["sobra_cordoalha"]) for li in r["linhas"]
+                 if li.get("aco_tipo", "cordoalha") == "cordoalha") / s_horiz
+    kg_barra = sum(li["peso_kg_m"] * (li["L_livre"] + li["L_bulbo"] + P["sobra_cordoalha"]) for li in r["linhas"]
+                   if li.get("aco_tipo") == "barra") / s_horiz
     L_est = (r["H"] + r["D"]) / se
     M_ref = max(r.get("M_estaca", 0.0), r.get("M_viga", 0.0) or 0.0)
     M_extra = max(M_ref - P["M_coberto_armadura_min"], 0.0)
@@ -206,7 +241,9 @@ def composicao(r, s_horiz, par):
     br = lambda x, k=1: f"{x:.{k}f}".replace(".", ",")  # noqa: E731
     itens = [
         ["Perfuração, bainha e injeção dos tirantes", L_furo, "m", P["perfuracao_injecao_m"]],
-        [f"Cordoalhas (com sobra de {br(P['sobra_cordoalha'])} m por cordoalha)", L_cord, "m", P["cordoalha_m"]],
+        ([f"Barras de tirante (catálogo; com sobra de {br(P['sobra_cordoalha'])} m por barra)", kg_barra, "kg",
+          P.get("barra_kg", 15.0)] if kg_barra > 0 else
+         [f"Cordoalhas (com sobra de {br(P['sobra_cordoalha'])} m por cordoalha)", L_cord, "m", P["cordoalha_m"]]),
         ["Cabeça, placa, cunhas e protensão", n / s_horiz, "un", P["cabeca_protensao_un"]],
         ["Ensaio de recebimento", n / s_horiz, "un", P["ensaio_un"]],
         [f"Longarina (viga de apoio), {n_long} linha(s)" + (" (a 1.ª linha fica na viga de coroamento)" if n_long < n else ""),

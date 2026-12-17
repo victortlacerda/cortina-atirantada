@@ -466,3 +466,136 @@ def _escolher_metodo(hwnd, nome):
                 user32.SendMessageW(user32.GetParent(c), WM_COMMAND, (CBN_SELCHANGE << 16) | (cid & 0xFFFF), c)
                 return True
     return False
+
+
+# ----------------------------------------------------------------------------- tabelas do Slide (Info Viewer)
+CMD_INFO_VIEWER = 44104      # SlideInterpret: Analysis > Info Viewer
+CMD_COPIAR = 57634           # Edit > Copy (copia o relatório do Info Viewer em HTML)
+SECOES_INFO = {"Material Properties": "slide_tabela_materiais", "Support Properties": "slide_tabela_suportes"}
+
+
+def _html_clipboard():
+    import ctypes
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.GetClipboardData.restype = ctypes.c_void_p
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalSize.restype = ctypes.c_size_t
+    fmt = u.RegisterClipboardFormatW("HTML Format")
+    if not u.OpenClipboard(0):
+        return None
+    try:
+        h = u.GetClipboardData(fmt)
+        if not h:
+            return None
+        ptr = k.GlobalLock(ctypes.c_void_p(h))
+        dado = ctypes.string_at(ptr, k.GlobalSize(ctypes.c_void_p(h)))
+        k.GlobalUnlock(ctypes.c_void_p(h))
+        return dado.decode("utf-8", "replace")
+    finally:
+        u.CloseClipboard()
+
+
+def _secoes_info(html):
+    """Corta do relatório do Info Viewer o estilo e as seções Material Properties e Support Properties."""
+    import re
+    estilo = re.search(r"<style.*?</style>", html, re.S)
+    marcas = [(m.start(), m.group(1).strip()) for m in
+              re.finditer(r'<p>(?:<br>)?<b><i><font style= "color:#000080; font-size:14pt">([^<]+)<', html)]
+    out = {}
+    for i, (ini, nome) in enumerate(marcas):
+        if nome in SECOES_INFO:
+            fim = marcas[i + 1][0] if i + 1 < len(marcas) else len(html)
+            out[nome] = html[ini:fim]
+    return (estilo.group(0) if estilo else ""), out
+
+
+def _html_para_png(html_arq: Path, png: Path, largura=760):
+    import subprocess
+    from .documento import _navegador
+    nav = _navegador()
+    if not nav:
+        return None
+    subprocess.run([nav, "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--window-size={largura},2400",
+                    "--force-device-scale-factor=2", f"--screenshot={png}", html_arq.resolve().as_uri()],
+                   capture_output=True, timeout=90)
+    if not png.exists():
+        return None
+    from PIL import Image, ImageChops
+    img = Image.open(png).convert("RGB")
+    fundo = Image.new("RGB", img.size, (255, 255, 255))
+    caixa = ImageChops.difference(img, fundo).getbbox()
+    if caixa:
+        img = img.crop((0, 0, min(img.width, caixa[2] + 24), min(img.height, caixa[3] + 24)))
+    img.save(png)
+    return png
+
+
+def tabelas_slide(slim: Path, pasta: Path, exe_interpret: Path, espera=12.0, log=print):
+    """Abre o .slim no SlideInterpret, abre o Info Viewer, copia o relatório (Edit > Copy) e transforma as tabelas
+    'Material Properties' e 'Support Properties' do próprio Slide em imagens. Devolve {nome: png}."""
+    import ctypes
+    import subprocess
+    from ctypes import wintypes
+    if not Path(exe_interpret).exists():
+        log(f"  tabelas do Slide: não achei {exe_interpret}")
+        return {}
+    u = ctypes.windll.user32
+    proc = subprocess.Popen([str(exe_interpret), str(slim)], env=_env_slide())
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def janela():
+        achadas = []
+
+        def cb(hwnd, _):
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == proc.pid and u.IsWindowVisible(hwnd):
+                r = wintypes.RECT()
+                u.GetWindowRect(hwnd, ctypes.byref(r))
+                achadas.append(((r.right - r.left) * (r.bottom - r.top), hwnd))
+            return True
+        u.EnumWindows(WNDENUMPROC(cb), 0)
+        return max(achadas)[1] if achadas else None
+    try:
+        t0, hwnd = time.time(), None
+        while time.time() - t0 < espera and hwnd is None:
+            hwnd = janela()
+            time.sleep(0.5)
+        if hwnd is None:
+            log("  tabelas do Slide: a janela não apareceu")
+            return {}
+        time.sleep(max(espera - (time.time() - t0), 4.0))
+        html = None
+        for _ in range(3):
+            if u.OpenClipboard(0):
+                u.EmptyClipboard()
+                u.CloseClipboard()
+            u.PostMessageW(hwnd, 0x0111, CMD_INFO_VIEWER, 0)
+            time.sleep(4.0)
+            u.PostMessageW(hwnd, 0x0111, CMD_COPIAR, 0)
+            time.sleep(2.0)
+            html = _html_clipboard()
+            if html and "Material Properties" in html:
+                break
+        if not html:
+            log("  tabelas do Slide: o Info Viewer não copiou o relatório")
+            return {}
+        estilo, secoes = _secoes_info(html)
+        pasta.mkdir(parents=True, exist_ok=True)
+        out = {}
+        for nome, base in SECOES_INFO.items():
+            if nome not in secoes:
+                continue
+            arq = pasta / f"{base}.html"
+            arq.write_text(f"<!DOCTYPE html><html><head><meta charset='utf-8'>{estilo}</head><body>{secoes[nome]}"
+                           "</body></html>", encoding="utf-8")
+            png = _html_para_png(arq, pasta / f"{base}.png")
+            if png:
+                out[nome] = png
+        return out
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=10)
+        except Exception:
+            pass

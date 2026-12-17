@@ -185,3 +185,31 @@ as do histórico voltam à fila e são lidas do disco.
 A lista "Abrir projeto salvo" mostra os .json da pasta `projetos/` (e os exemplos); nada fica guardado no
 navegador. Novo botão "Abrir arquivo..." abre o explorador de arquivos para escolher um .json em qualquer
 pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.
+
+## Lista de 17/12/2026: tirantes, Slide, memória e interface
+- **Correção (E1):** a carga admissível da cordoalha usava f_ptk. Agora é T_adm = 0,9 · f_yk · A / FS com
+  f_yk = 0,9 · f_ptk = 1.710 MPa (CP-190 RB): 12,7 mm dá 86,8 kN (permanente, FS 1,75) e 101,3 kN
+  (provisório, FS 1,50). Antes dava 96,4 kN. Projetos já calculados são arquivados na próxima execução.
+- Tirante **provisório ou permanente** (FS do aço 1,50 / 1,75). O campo FS_aco saiu; projetos antigos com
+  FS 1,5 abrem como provisório.
+- **Barra ou cordoalha** (ou comparar as duas). Catálogo Solotrat em `cortina/catalogo_tirantes.py`
+  (barras, fios e cordoalhas, provisório e permanente). Barra automática: a de menor carga de trabalho que
+  atende T (empate: a mais leve), só numa família se escolhida; ou uma barra fixa. EA = A · 206 GPa, custo
+  por kg (`pr_barra_kg`). Botão "Tabela de tirantes" abre a tabela formatada com filtros (`/static/tirantes.html`).
+- Slide: coluna "T_adm aço (tensile capacity no Slide)"; prints das tabelas **Material Properties** e
+  **Support Properties** do Info Viewer do SlideInterpret (copiadas do próprio Slide e transformadas em
+  imagem; testado no Slide 6.0). Estaca como "volume de concreto (c e φ)" (padrão c = 5000 kPa, φ = 45°,
+  troca o antigo "espelho") ou "volume de concreto (infinite strength)".
+  **[não testado / pendente]** Infinite Strength e aderência Material Dependent: o formato do .slim não é
+  documentado e as tentativas foram recusadas pelo aslidew; falta um .slim de exemplo salvo pelo Slide.
+- Listas suspensas: modelos do PLAXIS (MC, HS, MC e HS), malha (very coarse a very fine); caixas de marcar
+  nas listas de alternativas (linhas, s, α, q_s, folgas, aço extra), com "outros valores" onde vale número livre.
+- Memória para decisão: as três escolhas são sempre alternativas diferentes (antes equilibrada e
+  conservadora podiam repetir); geometrias iguais contam uma vez; "Quadro de decisão" com as três, mais 3
+  de cada tipo e a melhor de cada caso comparado (viga e aço), com passo a passo da melhor de cada caso.
+  A seleção para o programa leva pelo menos uma alternativa de cada caso comparado.
+- Equações principais em LaTeX numeradas (empuxo, diagrama aparente, T, T_adm, n, cunha, q_s, L_b, ficha).
+- Programas separados: o do PLAXIS não fala do Slide e vice-versa (ajudas, memória, limitações, rodapé);
+  recalque e R_inter só no PLAXIS. Seção 2 da memória numerada 2.1, 2.2… (a referência à "seção 11" sumiu).
+- Testes falsos do PLAXIS, do Slide e novo `teste_barra_falso.py` (barra × cordoalha, provisório,
+  volume de concreto): OK.

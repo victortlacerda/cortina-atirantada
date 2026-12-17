@@ -138,6 +138,9 @@ def criar_handler(programa, trabalho):
                 if (RAIZ / "resultados").resolve() in alvo.parents:
                     return self._arquivo(alvo)
                 return self.send_error(403)
+            if u.path == "/api/tirantes":
+                from . import catalogo_tirantes as K
+                return self._json({"tirantes": K.TIRANTES, "notas": (K.__doc__ or "").strip()})
             if u.path == "/api/esquema":
                 return self._json(E.esquema(programa))
             if u.path == "/api/status":

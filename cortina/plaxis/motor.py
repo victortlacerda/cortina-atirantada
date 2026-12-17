@@ -55,7 +55,7 @@ class MotorPlaxis:
     @staticmethod
     def assinatura(x):
         a, r = x["alt"], x["manual"]
-        return (a["s"], a["alfa"], r["D"], tuple((li["z"], li["n_cord"], li["L_livre"], li["L_bulbo"], li["qs"],
+        return (a["s"], a["alfa"], r["D"], tuple((li["z"], li.get("aco", li["n_cord"]), li["L_livre"], li["L_bulbo"], li["qs"],
                                                   li["protensao"]) for li in r["linhas"]))
 
     def premissas(self, p, der):
@@ -63,8 +63,8 @@ class MotorPlaxis:
             ["Programa", "PLAXIS 2D (2024.2), deformação plana, elementos de 15 nós", "padrão dos pacotes anteriores"],
             ["Contorno", "x de −max(2H; 15) a max(L_h + H; 3H; 30) m; fundo a H + ficha + max(H; 6) m",
              "afasta as bordas da cunha e dos bulbos"],
-            ["Malha", f"tamanho relativo {br(p['malha'], 3)}", "entrada"],
-            ["Modelos de solo", ", ".join(str(m).upper() for m in p["modelos_solo"]), "entrada"],
+            ["Malha", p['malha'], "entrada"],
+            ["Modelos de solo", ", ".join(E.MODELOS_SOLO[p["modelos_solo"]]), "entrada"],
             ["Hardening Soil", f"E50,ref = E; Eoed = {br(p['hs_fator_Eoed'])}·E50; Eur = {br(p['hs_fator_Eur'])}·E50; "
              f"m = {br(p['hs_m'])}; p_ref = {br(p['hs_pref'], 0)} kPa; ν_ur = {br(p['hs_nu_ur'])}; Rf = 0,9", "entrada / padrão"],
             ["Estacas", f"placa elástica EA = {br(der['EA_parede'], 0)} kN/m, EI = {br(der['EI_parede'], 0)} kN·m²/m, "
@@ -85,7 +85,7 @@ class MotorPlaxis:
         from .extrair import extrair_caso
         s_i, g_i = self.con
         saida = []
-        for ms in [str(m).upper() for m in p["modelos_solo"]]:
+        for ms in E.MODELOS_SOLO[p["modelos_solo"]]:
             ident = f"{item['alt']['id']}_{ms}"
             caso = MOD.montar_caso(p, item, der, ms, ident)
             dest = pasta / ident
@@ -95,7 +95,7 @@ class MotorPlaxis:
                 if not (info and info.get("ok")):
                     t0 = time.time()
                     self.progresso(f"{ident}: montando o modelo e calculando as fases no PLAXIS ({ms})")
-                    info = MOD.rodar_caso(s_i, g_i, caso, str(pasta), malha=p["malha"])
+                    info = MOD.rodar_caso(s_i, g_i, caso, str(pasta), malha=E.MALHAS[p["malha"]])
                     log(f"    {ident}: cálculo {'OK' if info['ok'] else 'FALHOU'} em {time.time() - t0:.0f} s | FS = {info.get('FS')}")
                     if not info["ok"]:
                         log(f"    {info.get('erro', '')[:300]}")
@@ -111,7 +111,7 @@ class MotorPlaxis:
             else:
                 log(f"    {ident}: já calculado")
             n = normalizar(res, p)
-            n.update({"id": ident, "variante": ms, "principal": ms == str(p["modelos_solo"][0]).upper()})
+            n.update({"id": ident, "variante": ms, "principal": ms == E.MODELOS_SOLO[p["modelos_solo"]][0]})
             saida.append(n)
         return saida
 
