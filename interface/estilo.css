@@ -74,3 +74,6 @@ footer { color: var(--cinza); font-size: 12px; padding: 0 28px 24px; }
 .multi .outros { width: 9em; }
 a.botao-link { display: inline-block; padding: 4px 10px; border: 1px solid #1566d1; border-radius: 4px; color: #1566d1; text-decoration: none; }
 a.botao-link:hover { background: #eaf2fd; }
+
+/* campos condicionais: o atributo hidden precisa vencer o display de .campo */
+[hidden] { display: none !important; }

@@ -134,6 +134,15 @@ CAMPOS = [
     C("D_estaca", "estaca", "Diâmetro do estacão D (Plate no PLAXIS) (Micro Pile ou volume de concreto no Slide)", "m", 0.60, "Diâmetro das estacas que formam a cortina.", minimo=0.2, maximo=2.0),
     C("s_estaca", "estaca", "Espaçamento entre eixos das estacas", "m", 1.00,
       "Distância entre os eixos de duas estacas vizinhas. O espaçamento dos tirantes é um múltiplo deste valor.", minimo=0.2),
+    C("slide_estaca", "estaca", "Estaca no Slide: Micro Pile ou volume de concreto (Material)", "", "microestaca",
+      "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca. 'volume de concreto (c e φ)': "
+      "região de concreto com a largura da estaca, Mohr-Coulomb com o c e o φ abaixo (padrão c = 5000 kPa, "
+      "φ = 45°). 'volume de concreto (infinite strength)': mesma região, com o material Infinite Strength do Slide "
+      "(nenhuma superfície atravessa a estaca).", "opcao", prog="slide", opcoes=ESTACA_SLIDE, rotulos={"microestaca": "Micro Pile (suporte com Pile Shear Strength = V_Rd)", "volume de concreto (c e φ)": "volume de concreto, material Mohr-Coulomb (c e φ abaixo)", "volume de concreto (infinite strength)": "volume de concreto, material Infinite Strength"}),
+    C("slide_concreto_c", "estaca", "Volume de concreto: Cohesion (Mohr-Coulomb no Slide)", "kPa", 5000.0,
+      "Só com o volume de concreto Mohr-Coulomb.", prog="slide", minimo=0, se={"slide_estaca": ["volume de concreto (c e φ)"]}),
+    C("slide_concreto_phi", "estaca", "Volume de concreto: Phi (Mohr-Coulomb no Slide)", "°", 45.0,
+      "Só com o volume de concreto Mohr-Coulomb.", prog="slide", minimo=0, maximo=89, se={"slide_estaca": ["volume de concreto (c e φ)"]}),
     C("fck", "estaca", "fck do concreto", "MPa", 30.0, "Resistência característica do concreto da estaca.", minimo=15, maximo=90),
     C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118)", "", 1.0,
       "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
@@ -324,15 +333,6 @@ CAMPOS = [
       "O Slide é SEMPRE aberto por este executável (e o SlideInterpret da mesma pasta), para os prints da memória e "
       "para abrir modelos. As DLLs que faltarem nessa pasta são procuradas na instalação do Slide 6.0 em Program Files.",
       "txt", prog="slide"),
-    C("slide_estaca", "slide", "Representação da estaca no Slide (Support Micro Pile ou Material do volume)", "", "microestaca",
-      "microestaca: suporte Micro Pile com a resistência ao cisalhamento da estaca. 'volume de concreto (c e φ)': "
-      "região de concreto com a largura da estaca, Mohr-Coulomb com o c e o φ abaixo (padrão c = 5000 kPa, "
-      "φ = 45°). 'volume de concreto (infinite strength)': mesma região, com o material Infinite Strength do Slide "
-      "(nenhuma superfície atravessa a estaca).", "opcao", prog="slide", opcoes=ESTACA_SLIDE, rotulos={"microestaca": "Micro Pile (suporte com Pile Shear Strength = V_Rd)", "volume de concreto (c e φ)": "volume de concreto, material Mohr-Coulomb (c e φ abaixo)", "volume de concreto (infinite strength)": "volume de concreto, material Infinite Strength"}),
-    C("slide_concreto_c", "slide", "Volume de concreto: coesão c", "kPa", 5000.0,
-      "Só com 'volume de concreto (c e φ)'.", prog="slide", minimo=0),
-    C("slide_concreto_phi", "slide", "Volume de concreto: ângulo de atrito φ", "°", 45.0,
-      "Só com 'volume de concreto (c e φ)'.", prog="slide", minimo=0, maximo=89),
     C("slide_forca_tirante", "slide", "Force Application do Grouted Tieback no Slide", "", "ativa",
       "ativa (Method A): tirante protendido, capacidades admissíveis; passiva (Method B): capacidades últimas.",
       "opcao", prog="slide", opcoes=["ativa", "passiva"], rotulos={"ativa": "Active (Method A): capacidades admissíveis", "passiva": "Passive (Method B): capacidades últimas"}),
