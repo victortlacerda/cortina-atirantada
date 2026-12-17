@@ -227,7 +227,7 @@ def dimensionar_aco(T, alt, par):
     n = max(math.ceil(T / Tc - 1e-9), par["cord_min"]) + extra
     if n > par["cord_max"]:
         return None
-    Ap = {"12,7 mm CP-190 RB": 98.7, "15,2 mm CP-190 RB": 140.0}.get(par.get("cordoalha", ""), 98.7)
+    Ap = par.get("A_cord", 98.7)
     return {"tipo": "cordoalha", "n_cord": n, "nome": f"{n} cordoalhas {par.get('cordoalha', '')}".strip(),
             "curto": f"{n}φ", "T_adm": n * Tc, "EA": n * par["EA_cordoalha"], "peso_kg_m": round(n * Ap * 7.85e-3, 3),
             "T_esc": round(n * 0.9 * 1.9 * Ap, 1), "T_rup": round(n * 1.9 * Ap, 1),

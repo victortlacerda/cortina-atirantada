@@ -376,10 +376,12 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
                   br(li["T_adm_aco"], 1), br(li["T_adm_aco"] / li["T"], 2)] for li in r["linhas"]],
                 f"{alt['cord_extra']} bitola(s) acima da necessária.")
     else:
-        Ap, fptk = E.CORDOALHAS.get(par.get("cordoalha", ""), (98.7, 1900.0))
-        doc.eq(r"T_{adm} = \frac{0{,}9\, f_{yk}\, A}{FS} = \frac{0{,}9 \cdot " + f"{L(0.9 * fptk, 0)} \\cdot {L(Ap, 1)}"
-               + r" \cdot 10^{-3}}{" + f"{L(par.get('FS_aco', 1.75))}}} = {L(par['T_adm_cordoalha'], 1)}\\ \\text{{kN}}"
-               + r", \qquad f_{yk} = 0{,}9\, f_{ptk}")
+        cd = E.cordoalha_catalogo(par.get("tirante_uso", "permanente"))
+        doc.p(f"Cordoalha do catálogo Solotrat: CP-190 RB {cd['bitola']}, uma linha por cordoalha (os feixes de 6 a "
+              f"12 cordoalhas do catálogo divididos pelo número de cordoalhas): A = {br(cd['secao_mm2'], 1)} mm², "
+              f"escoamento {br(cd['escoamento_carga_kN'], 1)} kN, ruptura {br(cd['rutura_carga_kN'], 1)} kN.")
+        doc.eq(r"T_{adm} = \frac{0{,}9 \cdot F_{esc}}{FS} = \frac{0{,}9 \cdot " + f"{L(cd['escoamento_carga_kN'], 1)}}}"
+               + f"{{{L(par.get('FS_aco', 1.75))}}} = {L(par['T_adm_cordoalha'], 1)}\\ \\text{{kN}}")
         doc.eq(r"n = \max\left(\left\lceil \frac{T}{T_{adm}} \right\rceil;\ n_{min}\right) + n_{extra}")
         doc.tab(["Linha", "T (kN)", "n mínimo = T / T_adm", "Cordoalhas adotadas", rot_cap, "T_adm / T"],
                 [[li["nome"], br(li["T"], 1), br(li["T"] / par["T_adm_cordoalha"], 2), li["n_cord"], br(li["T_adm_aco"], 1),

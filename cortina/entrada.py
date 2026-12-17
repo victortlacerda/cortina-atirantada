@@ -49,10 +49,10 @@ TIPOS_SOLO = {   # Teixeira e Godoy (1996): E = α · K · N_SPT ; K em MPa
     "solo residual (silte arenoso)": (5, 0.45), "rocha alterada / saprolito": (3, 0.90),
 }
 
-CORDOALHAS = {   # área (mm²) e fptk (MPa), CP-190 RB; fpyk = 0,9 · fptk (relaxação baixa, NBR 7483)
-    "12,7 mm CP-190 RB": (98.7, 1900.0),
-    "15,2 mm CP-190 RB": (140.0, 1900.0),
-}
+def cordoalha_catalogo(uso="permanente"):
+    """Uma cordoalha do catálogo (linha 'Cordoalha' de catalogo_tirantes) para o uso do tirante."""
+    u = "permanente" if uso == "permanente" else "provisorio"
+    return next(t for t in _catalogo().TIRANTES if t["tipo"] == "Cordoalha" and t["tipo_tirante"] == u)
 MODELOS_SOLO = {"MC": ["MC"], "HS": ["HS"], "MC e HS": ["MC", "HS"]}
 MALHAS = {"very coarse (0,1)": 0.1, "coarse (0,067)": 0.067, "medium (0,05)": 0.05, "fine (0,035)": 0.035,
           "very fine (0,025)": 0.025}
@@ -214,10 +214,6 @@ CAMPOS = [
       "'cordoalha': n cordoalhas por tirante (n calculado). 'barra': uma barra do catálogo por tirante. "
       "'comparar cordoalha e barra': gera as duas famílias e mostra lado a lado na memória.", "opcao",
       opcoes=["cordoalha", "barra", "comparar cordoalha e barra"]),
-    C("cordoalha", "tirante", "Cordoalha", "", "12,7 mm CP-190 RB", "Só com cordoalha: diâmetro da cordoalha. O programa calcula quantas cordoalhas cada tirante precisa "
-      "(n = carga / T_adm de uma cordoalha), por isso a cordoalha é escolhida aqui e não no catálogo, que só traz "
-      "feixes prontos de 6 a 12 cordoalhas.", "opcao",
-      opcoes=list(CORDOALHAS), se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
     C("E_aco", "tirante", "Módulo do aço da cordoalha (EA do Node-to-node anchor no PLAXIS)", "GPa", 195.0, "Só com cordoalha. Entra na rigidez do trecho livre (EA = n · E · A). Cordoalha CP-190 RB: 195 GPa "
       "(NBR 7483); a barra usa o módulo próprio, abaixo.", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
     C("barra_escolha", "tirante", "Barra: como escolher", "", AUTO_TODAS,
@@ -454,6 +450,7 @@ def normalizar(p):
     prog = p.get("programa", "ambos")
     base = padrao(prog)
     base.update({k: v for k, v in p.items() if v is not None})
+    base.pop("cordoalha", None)    # campo antigo: a cordoalha agora vem do catálogo (1 ø 1/2")
     # projetos gravados antes das listas suspensas novas
     if "tirante_uso" not in p and _num(p.get("FS_aco")) is not None:
         base["tirante_uso"] = "provisório" if _num(p["FS_aco"]) <= 1.5 + 1e-9 else "permanente"
@@ -627,13 +624,15 @@ def derivados(p):
     uso = p.get("tirante_uso", "permanente")
     FSa = FS_ACO_USO.get(uso, 1.75)
     add("FS_aco", "Fator de segurança do aço", FSa, "", f"NBR 5629, tirante {uso}: FS = {br(FSa, 2)}")
-    Ap, fptk = CORDOALHAS[p["cordoalha"]]
-    fpyk = 0.9 * fptk
-    Tadm = 0.9 * fpyk * 1000 * Ap * 1e-6 / FSa
+    cd = cordoalha_catalogo(uso)
+    Ap = cd["secao_mm2"]
+    fpyk = cd["escoamento_carga_kN"] * 1000 / Ap
+    Tadm = cd["carga_trabalho_kN"]
     add("A_cord", "Área de uma cordoalha", Ap, "mm²",
-        f"{p['cordoalha']}: A = {br(Ap, 1)} mm², f_ptk = {br(fptk, 0)} MPa, f_yk = 0,9 · f_ptk = {br(fpyk, 0)} MPa")
+        f"catálogo Solotrat, cordoalha CP-190 RB {cd['bitola']} (feixe dividido pelo nº de cordoalhas): "
+        f"A = {br(Ap, 1)} mm², escoamento {br(cd['escoamento_carga_kN'], 1)} kN, ruptura {br(cd['rutura_carga_kN'], 1)} kN")
     add("T_adm_cordoalha", "Carga admissível por cordoalha", Tadm, "kN",
-        f"T_adm = 0,9 · f_yk · A / FS = 0,9 · {br(fpyk, 0)} · {br(Ap, 1)}·10⁻³ / {br(FSa, 2)} = {br(Tadm, 1)} kN")
+        f"T_adm = 0,9 · escoamento / FS = 0,9 · {br(cd['escoamento_carga_kN'], 1)} / {br(FSa, 2)} = {br(Tadm, 1)} kN")
     EAc = p["E_aco"] * 1e6 * Ap * 1e-6
     add("EA_cordoalha", "Rigidez axial de uma cordoalha", EAc, "kN",
         f"EA = E · A = {br(p['E_aco'], 0)}·10⁶ · {br(Ap, 1)}·10⁻⁶ = {br(EAc, 0)} kN")
@@ -687,7 +686,8 @@ def parametros(p):
     par["M_Rd_estaca"] = p["M_Rd"] or None
     par["T_adm_cordoalha"] = d["T_adm_cordoalha"]
     par["EA_cordoalha"] = d["EA_cordoalha"]
-    par["cordoalha"] = p["cordoalha"]
+    par["cordoalha"] = "CP-190 RB " + cordoalha_catalogo(p.get("tirante_uso", "permanente"))["bitola"]
+    par["A_cord"] = d["A_cord"]
     par["FS_aco"] = d["FS_aco"]
     par["tirante_uso"] = p.get("tirante_uso", "permanente")
     par["barras"] = barras_para(p)
