@@ -103,8 +103,16 @@ def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minim
             "rotulos": rotulos}
 
 
-def visivel(c, p):
-    return all(p.get(k) in vs for k, vs in (c.get("se") or {}).items())
+def visivel(c, p, _prof=0):
+    """Visível quando cada campo de que depende tem um dos valores pedidos E também está visível (cadeia: o vão da
+    viga como mola some quando a viga some, mesmo que 'mola' continue escolhido)."""
+    for k, vs in (c.get("se") or {}).items():
+        if p.get(k) not in vs:
+            return False
+        dono = _POR_CHAVE.get(k)
+        if dono and _prof < 5 and not visivel(dono, p, _prof + 1):
+            return False
+    return True
 
 
 CAMPOS = [
@@ -210,7 +218,7 @@ CAMPOS = [
       "NBR 5629: o fator de segurança do aço é 1,75 no permanente e 1,50 no provisório, sobre a tensão de escoamento: "
       "T_adm = 0,9 · f_yk · A / FS. Na cordoalha CP-190 RB, f_yk = 0,9 · f_ptk = 1.710 MPa. O catálogo de barras "
       "(Solotrat) tem uma carga de trabalho para cada uso.", "opcao", opcoes=list(FS_ACO_USO)),
-    C("tirante_aco", "tirante", "Aço do tirante (EA do Node-to-node anchor no PLAXIS) (Tensile Capacity do Grouted Tieback no Slide)", "", "cordoalha",
+    C("tirante_aco", "tirante", "Aço do tirante (EA do Node-to-node anchor no PLAXIS) (Tensile Capacity do Grouted Tieback no Slide)", "", "barra",
       "'cordoalha': n cordoalhas por tirante (n calculado). 'barra': uma barra do catálogo por tirante. "
       "'comparar cordoalha e barra': gera as duas famílias e mostra lado a lado na memória.", "opcao",
       opcoes=["cordoalha", "barra", "comparar cordoalha e barra"]),
@@ -226,7 +234,7 @@ CAMPOS = [
       "Catálogo: 21.000 kgf/mm² = 206 GPa. Rigidez do trecho livre (EA) com barra.", se={"tirante_aco": ["barra", "comparar cordoalha e barra"]}),
     C("cord_min", "tirante", "Cordoalhas por tirante: mínimo", "", 2, "Menor número de cordoalhas por tirante.", "int", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
     C("cord_max", "tirante", "Cordoalhas por tirante: máximo", "", 8, "Alternativas que pedem mais são descartadas.", "int", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
-    C("sobra_cordoalha", "tirante", "Sobra de cordoalha além do furo", "m", 1.5, "Comprimento para cabeça e protensão (entra no custo)."),
+    C("sobra_cordoalha", "tirante", "Sobra do aço além do furo (cordoalha ou barra)", "m", 1.5, "Comprimento de aço além do furo, para a cabeça e a protensão (entra no custo)."),
     # 9. bulbo
     C("D_bulbo", "bulbo", "Diâmetro do bulbo (Embedded beam row no PLAXIS) (Bond Strength = π·D·q_s/FS no Slide)", "m", 0.15, "Diâmetro do furo injetado no trecho ancorado.", minimo=0.05, maximo=0.5),
     C("FS_bulbo", "bulbo", "Fator de segurança do bulbo FS_b (divide a Bond Strength no Slide)", "", 2.0, "T_adm do bulbo = π · D · L_b · q_s / FS (NBR 5629)."),
@@ -285,7 +293,7 @@ CAMPOS = [
     C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
       "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
     C("rodadas", "criterios", "Rodadas", "", 2,
-      "Rodada 1: vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos comparados). Rodada 2 em diante: cada reprovada volta corrigida conforme o motivo. FS, deslocamento ou recalque: ficha +1,5 m, livre +2 m, ou os dois. Aço ou bulbo: cada linha redimensionada com a sua força no PLAXIS. Bulbo cortado pela superfície no Slide: livre +2 m ou +3 m. Momento ou deslocamento: mais uma linha. Correção com geometria igual a uma já calculada é pulada; vagas que sobram são completadas com as próximas da triagem. Com 1, só a seleção inicial.", "int"),
+      "Rodada 1: vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos comparados). Rodada 2 em diante: cada reprovada volta corrigida conforme o motivo. Todo acréscimo é calculado. FS, deslocamento ou recalque: r = FS_mín/FS (ou δ/δ_máx, recalque/máx), e cada versão multiplica uma coisa por r: ficha, trecho livre, bulbo ou fator de carga (arredondados para cima), e outra com uma linha a mais (vãos redistribuídos igualmente até o fundo). Aço ou bulbo: cada linha redimensionada com a sua força no PLAXIS. Bulbo cortado pela superfície no Slide: trecho livre até o corte + máx(1,5 m; 0,2·H) (FHWA GEC-4). Momento ou deslocamento: mais uma linha. Correção com geometria igual a uma já calculada é pulada; vagas que sobram são completadas com as próximas da triagem. Com 1, só a seleção inicial.", "int"),
     # 13. preços
     C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
     C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, "", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
@@ -351,6 +359,24 @@ CAMPOS = [
       "tempo. 'não': a memória fica só com os desenhos feitos pelo programa a partir dos arquivos do Slide.",
       "opcao", prog="slide", opcoes=["sim", "não"]),
 ]
+
+# campos que só fazem sentido com outra escolha (somem da tela e da memória quando não se aplicam)
+_COM_VIGA = {"viga_topo": ["com viga", "comparar com e sem"]}
+_MOLA = {"viga_apoio": ["mola (vão entre pontos travados)"]}
+_HS = {"modelos_solo": ["HS", "MC e HS"]}
+SE_EXTRA = {
+    "linha1_viga": _COM_VIGA, "b_viga": _COM_VIGA, "h_viga": _COM_VIGA, "viga_apoio": _COM_VIGA,
+    "pr_viga_topo_m": _COM_VIGA,
+    "folga_viga_linha1": dict(_COM_VIGA, linha1_viga=["abaixo da viga (longarina própria)", "comparar as duas"]),
+    "L_viga_vao": dict(_COM_VIGA, **_MOLA), "vinculo_viga": dict(_COM_VIGA, **_MOLA),
+    "fator_I_viga": dict(_COM_VIGA, **_MOLA), "k_viga_informado": dict(_COM_VIGA, **_MOLA),
+    "z1_min_sem_viga": {"viga_topo": ["sem viga", "comparar com e sem"]},
+    "hs_fator_Eoed": _HS, "hs_fator_Eur": _HS, "hs_m": _HS, "hs_pref": _HS, "hs_nu_ur": _HS,
+}
+for _c in CAMPOS:
+    if _c["k"] in SE_EXTRA:
+        _c["se"] = dict(_c.get("se") or {}, **SE_EXTRA[_c["k"]])
+_POR_CHAVE = {c["k"]: c for c in CAMPOS}
 
 CAMADA_COLUNAS = [
     ("nome", "Nome", "", "txt"), ("tipo", "Tipo (para E pelo N)", "", "opcao"), ("espessura", "Espessura", "m", "num"),

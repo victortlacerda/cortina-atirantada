@@ -209,9 +209,13 @@ def secao_triagem_passos(doc, p, par, programa):
         "fase de instalação. Fator menor deixa a cortina deslocar mais e aliviar o empuxo; maior segura mais o "
         "deslocamento e carrega mais o tirante.",
         "**Rodadas:** na rodada 1 vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos "
-        "comparados). Na rodada 2 cada reprovada volta corrigida conforme o motivo: FS, deslocamento ou recalque → "
-        "ficha +1,5 m, livre +2 m ou os dois; aço ou bulbo → cada linha redimensionada com a sua força no PLAXIS; "
-        "bulbo cortado pela superfície no Slide → livre +2 m ou +3 m; momento ou deslocamento → mais uma linha. "
+        "comparados). Na rodada 2 cada reprovada volta corrigida conforme o motivo, com acréscimos calculados. "
+        "FS, deslocamento ou recalque → r = FS_mín / FS (ou δ / δ_máx, recalque / máximo) e uma versão para cada: "
+        "ficha × r, trecho livre × r, bulbo × r, fator de carga × r (arredondados para cima) e uma linha a mais, com "
+        "os vãos redistribuídos igualmente até o fundo. Ex.: FS = 1,16 e FS_mín = 1,50 dão r = 1,293; ficha de 3,0 m "
+        "passa a 3,0 · 1,293 = 3,9 → 4,0 m. Aço ou bulbo → cada linha redimensionada com a sua força no PLAXIS. "
+        "Bulbo cortado pela superfície no Slide → trecho livre até o ponto de corte mais máx(1,5 m; 0,2·H) (FHWA "
+        "GEC-4). Momento ou deslocamento → mais uma linha. "
         "Geometria igual a uma já calculada é pulada; as vagas que sobram vão para as próximas da triagem."])
     if programa == "slide":     # a protensão não entra no Slide
         termos = [t for t in termos if not t.startswith("**Fator de protensão")]

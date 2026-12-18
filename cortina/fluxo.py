@@ -117,6 +117,18 @@ def verificar(res, item, p, par):
     return v
 
 
+def razao_criterio(v, p):
+    """Quanto falta no critério que reprovou: o maior entre FS_min/FS, δ/δ_máx e recalque/recalque_máx."""
+    r = []
+    if "FS" in v["motivos"] and v.get("FS"):
+        r.append(p["FS_min"] / v["FS"])
+    if "deslocamento" in v["motivos"] and v.get("delta_H_pct"):
+        r.append(v["delta_H_pct"] / p["delta_H_max_pct"])
+    if "recalque" in v["motivos"] and v.get("recalque_mm"):
+        r.append(v["recalque_mm"] / p["recalque_max_mm"])
+    return max(r) if r else None
+
+
 def _log_em_arquivo(log, arq):
     """Mesmo log, também gravado em execucao.log na pasta do projeto (fica mesmo se a janela fechar)."""
     def f(*a):
@@ -261,7 +273,8 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
                         gravar_json(pasta / "analisadas.json", analisadas)
                         if not v["aprovado"] and res.get("principal", True):
                             proximas += A.corrigir(item, v["motivos"], perfil, par, v.get("razao_carga"),
-                                                           v.get("razoes_linhas"))
+                                                           v.get("razoes_linhas"), razao_criterio(v, p),
+                                                           {t["nome"]: t.get("d_corte") for t in v["tirantes"]})
                 # só o que já passou NESTA execução: na retomada, alternativas do histórico voltam à fila e são
                 # lidas do disco ("já calculado"), em vez de serem trocadas por outras ainda não calculadas
                 ja = set(vistos)

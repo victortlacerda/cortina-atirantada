@@ -122,7 +122,8 @@ def analisar_metodo(caso, metodo, res):
         # carga de projeto do cálculo manual (T_demanda); T_max fica vazio para não comparar a capacidade com ela mesma.
         tir.append({"nome": t["nome"], "T_max": None, "T_slide": F, "T_demanda": t["T_manual"],
                     "T_manual": t["T_manual"], "T_adm_aco": t["T_adm_aco"],
-                    "T_adm_bulbo": t["T_adm_bulbo"], "bulbo_fora": fora, "situacao": sit})
+                    "T_adm_bulbo": t["T_adm_bulbo"], "bulbo_fora": fora, "situacao": sit,
+                    "d_corte": round(d, 3) if d is not None else None})
     est = caso["estaca"]
     sup_est = None
     if est["modelo"] == "microestaca" and len(bolts) > len(caso["tirantes"]):

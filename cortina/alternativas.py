@@ -184,12 +184,19 @@ def selecionar(itens, n_max, ja=(), assinatura=None, crit_delta=None):
     return list(escolhidos.values())
 
 
-def corrigir(item, motivos, perfil, par, razao_carga=None, razoes_linhas=None):
-    """Versões corrigidas de uma alternativa reprovada (para a rodada seguinte).
-    razoes_linhas: força do programa / força manual de cada linha (PLAXIS); cada linha é corrigida com a sua."""
+def corrigir(item, motivos, perfil, par, razao_carga=None, razoes_linhas=None, razao_crit=None, cortes=None):
+    """Versões corrigidas de uma alternativa reprovada (para a rodada seguinte). Todo acréscimo é calculado:
+    razoes_linhas: força do programa / força manual de cada linha (PLAXIS); cada linha é corrigida com a sua.
+    razao_crit: quanto falta no critério que reprovou = maior entre FS_min/FS, δ/δ_máx e recalque/recalque_máx.
+      Com ela: fator de carga × r (mais aço e bulbo), bulbo × r, ficha × r, trecho livre × r, todos arredondados
+      para cima no passo do comprimento ou da ficha; e uma linha a mais com os vãos redistribuídos.
+    cortes: {linha: distância da cabeça até onde a superfície corta o tirante} (Slide), para o bulbo cortado: o
+      trecho livre passa a ir até o corte mais max(1,5 m; 0,2·H) (FHWA GEC-4)."""
     alt = item["alt"]
     novas = []
     fl_atual = alt.get("fator_linhas")
+    pc, pf = par["passo_comprimento"], par["passo_ficha"]
+    linhas = item["manual"]["linhas"]
 
     def tenta(**mud):
         a = {k: alt[k] for k in CHAVES_VARIAR}
@@ -203,9 +210,17 @@ def corrigir(item, motivos, perfil, par, razao_carga=None, razoes_linhas=None):
             a["origem"] = f"correção de {alt['id']} ({', '.join(motivos)})"
             novas.append({"alt": a, "manual": r})
 
+    def mais_uma_linha(fc_novo):
+        """n + 1 linhas, com o vão que divide igualmente a altura abaixo da 1.ª linha livre (vão até o fundo = vão)."""
+        n2 = int(alt["n_linhas"]) + 1
+        livres = n2 - (1 if int(alt.get("viga_topo", 0)) == 2 else 0)
+        vao = math.floor((perfil.H - alt["z1"]) / livres / 0.25) * 0.25
+        if n2 <= 6 and vao > 0:
+            tenta(fator_carga=fc_novo, fator_linhas=None, n_linhas=n2, vao=vao)
+
     fc = alt.get("fator_carga", 1.0)
     fl = fl_atual
-    if any(m.startswith(("aço", "bulbo")) for m in motivos):
+    if any(m.startswith(("aço", "bulbo")) and "cortado" not in m for m in motivos):
         n = int(alt["n_linhas"])
         if razoes_linhas and len(razoes_linhas) == n:
             # cada linha com a sua força do programa (só sobe: a linha que o programa aliviou fica como está)
@@ -214,17 +229,27 @@ def corrigir(item, motivos, perfil, par, razao_carga=None, razoes_linhas=None):
         elif razao_carga:
             fc = math.ceil(fc * razao_carga * 20) / 20
     mudou = fc != alt.get("fator_carga", 1.0) or fl != fl_atual
-    if any(m in motivos for m in ("FS", "deslocamento", "recalque")):
-        tenta(fator_carga=fc, fator_linhas=fl, folga_ficha=alt["folga_ficha"] + 1.5)
-        tenta(fator_carga=fc, fator_linhas=fl, folga_livre=alt["folga_livre"] + 2.0)
-        tenta(fator_carga=fc, fator_linhas=fl, folga_ficha=alt["folga_ficha"] + 1.0, folga_livre=alt["folga_livre"] + 1.0)
+    r = razao_crit if razao_crit and razao_crit > 1 else None
+    if r and any(m in motivos for m in ("FS", "deslocamento", "recalque")):
+        D = item["manual"]["D"]
+        tenta(fator_carga=fc, fator_linhas=fl, folga_ficha=alt["folga_ficha"] + M.arred(D * (r - 1), pf))
+        ll = max(li["L_livre"] for li in linhas)
+        tenta(fator_carga=fc, fator_linhas=fl, folga_livre=alt["folga_livre"] + M.arred(ll * (r - 1), pc))
+        tenta(fator_carga=math.ceil(fc * r * 20) / 20, fator_linhas=fl)
+        lb = max(li["L_bulbo"] for li in linhas)
+        tenta(fator_carga=fc, fator_linhas=fl, folga_bulbo=alt["folga_bulbo"] + M.arred(lb * (r - 1), pc))
+        mais_uma_linha(fc)
     elif mudou:
         tenta(fator_carga=fc, fator_linhas=fl)
-    if any(m.startswith("bulbo") and "cortado" in m for m in motivos):
-        tenta(folga_livre=alt["folga_livre"] + 2.0)
-        tenta(folga_livre=alt["folga_livre"] + 3.0)
-    if ("momento" in motivos or "deslocamento" in motivos) and alt["n_linhas"] < 6:
-        tenta(fator_carga=max(fc, max(fl or [1.0])), fator_linhas=None, n_linhas=alt["n_linhas"] + 1, vao=alt["vao"] or 2.5)
+    if cortes and any(m.startswith("bulbo") and "cortado" in m for m in motivos):
+        folga_gec4 = max(1.5, 0.2 * perfil.H)
+        faltas = [d - li["L_livre"] for li in linhas for nome, d in cortes.items()
+                  if li.get("nome") == nome and d is not None]
+        falta = max(faltas) if faltas else None
+        if falta is not None and falta > -folga_gec4:
+            tenta(folga_livre=alt["folga_livre"] + M.arred(falta + folga_gec4, pc))
+    if ("momento" in motivos or "deslocamento" in motivos):
+        mais_uma_linha(max(fc, max(fl or [1.0])))
     return novas
 
 

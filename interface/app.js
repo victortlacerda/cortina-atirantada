@@ -154,11 +154,19 @@ function coletar() {
 
 // campos que só valem com certa opção (ex.: cordoalha × barra) somem quando não se aplicam
 function condicionais() {
-  for (const c of ESQ.campos) {
-    if (!c.se) continue;
-    const ok = Object.entries(c.se).every(([k, vs]) => { const i = $("#f_" + k); return !i || vs.includes(i.value); });
-    const d = document.querySelector(`.campo[data-k="${c.k}"]`);
-    if (d) d.hidden = !ok;
+  // em cadeia: um campo some quando o campo de que ele depende tem outro valor OU está escondido
+  // (ex.: 'sem viga' esconde 'viga como apoio' e, com ele, o vão da mola)
+  for (let passo = 0; passo < 4; passo++) {
+    for (const c of ESQ.campos) {
+      if (!c.se) continue;
+      const ok = Object.entries(c.se).every(([k, vs]) => {
+        const i = $("#f_" + k); if (!i) return true;
+        const dono = document.querySelector(`.campo[data-k="${k}"]`);
+        return vs.includes(i.value) && !(dono && dono.hidden);
+      });
+      const d = document.querySelector(`.campo[data-k="${c.k}"]`);
+      if (d) d.hidden = !ok;
+    }
   }
 }
 
