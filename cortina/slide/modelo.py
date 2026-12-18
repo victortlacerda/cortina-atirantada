@@ -46,7 +46,6 @@ BUSCAS = {
     "nao_circular": {"tipo": "nao_circular", "metodo": "path", "otimizar": True, "bloco": "path search"},
 }
 GRELHA = {"x": (-1.5, 1.0), "y": (0.0, 2.0), "n": (20, 20)}   # múltiplos de H a partir da face
-LARGURA_ESPELHO_MIN = 1.0
 
 
 # ---------------------------------------------------------------------- caso a partir do projeto
@@ -64,8 +63,12 @@ def montar_caso(p, item, der, ident, pess=False):
     H, D = r["H"], r["D"]
     a = math.radians(alt["alfa"])
     Lh = max((li["L_livre"] + li["L_bulbo"]) * math.cos(a) for li in r["linhas"])
-    xmin, xmax = -round(max(2 * H, 15.0), 1), round(max(Lh + H, 3 * H, 30.0), 1)
-    ymin = -round(H + D + max(H, 6.0), 1)
+    if p["contorno_modo"] == "múltiplos de H":
+        kl, kf = p["contorno_lateral_H"], p["contorno_fundo_H"]
+        xmin, xmax, ymin = -round(kl * H, 1), round(Lh + kl * H, 1), -round(H + D + kf * H, 1)
+    else:   # regra do app
+        xmin, xmax = -round(max(2 * H, 15.0), 1), round(max(Lh + H, 3 * H, 30.0), 1)
+        ymin = -round(H + D + max(H, 6.0), 1)
     cams, z = [], 0.0
     for i, cm in enumerate(p["camadas"]):
         cams.append({"chave": f"C{i + 1}", "nome": cm["nome"], "slot": i + 1, "y_topo": -z, "y_base": -(z + cm["espessura"]),
@@ -77,12 +80,12 @@ def montar_caso(p, item, der, ident, pess=False):
     if zw >= H:
         na = [(xmin, -zw), (xmax, -zw)] if zw < -ymin - 0.5 else None
     else:
-        na = [(xmin, -H), (0.0, -H), (1.0, -zw), (xmax, -zw)]
+        na = [(xmin, -H), (0.0, -H), (0.0, -zw), (xmax, -zw)]    # transição vertical na face
     modelo = p["slide_estaca"]
     if modelo == "espelho":                    # projetos antigos
         modelo = "volume de concreto (c e φ)"
     volume = modelo.startswith("volume")
-    larg = max(p["D_estaca"], LARGURA_ESPELHO_MIN) if volume else p["D_estaca"]
+    larg = p["D_estaca"]
     tir = []
     por_material = p.get("slide_aderencia", "").startswith("por material")
     if por_material:
@@ -121,6 +124,10 @@ def montar_caso(p, item, der, ident, pess=False):
                        "V": der["V_estaca"], "sp": p["s_estaca"], "c_concreto": p["slide_concreto_c"],
                        "phi_concreto": p["slide_concreto_phi"], "gamma_concreto": p["gamma_concreto"]},
             "prof_min": p["slide_prof_min"],
+            "grelha": (GRELHA if p["slide_grelha_modo"] == "regra do app" else
+                       {"x": (p["slide_grelha_x1_H"], p["slide_grelha_x2_H"]),
+                        "y": (p["slide_grelha_y1_H"], p["slide_grelha_y2_H"]),
+                        "n": (p["slide_grelha_n"], p["slide_grelha_n"])}),
             "foco": {"p1": (1.5, -0.5), "p2": (max(1.5 * H, Lh * 0.8, 10.0), -0.5), "tangente": False}}
 
 
@@ -239,7 +246,7 @@ def _cargas(geo, sob):
 
 def grelha_circular(caso):
     H = caso["H"]
-    g = GRELHA
+    g = caso.get("grelha") or GRELHA
     return (g["x"][0] * H, g["y"][0] * H, g["x"][1] * H, g["y"][1] * H, g["n"][0], g["n"][1])
 
 

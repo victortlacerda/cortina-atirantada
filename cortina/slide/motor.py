@@ -212,15 +212,26 @@ class MotorSlide:
             ["Busca não circular", f"Path Search com Optimize Surfaces; profundidade mínima {br(p['slide_prof_min'])} m", "entrada"],
             ["Estaca", (f"Micro Pile no eixo (x = D/2), resistência ao cisalhamento {br(der['V_estaca'], 1)} kN por estaca, "
                         f"espaçamento {br(p['s_estaca'])} m, força passiva") if p["slide_estaca"] == "microestaca"
-             else ("volume de concreto com o material Infinite Strength do Slide, largura max(D; 1,0 m)"
+             else (f"volume de concreto com o material Infinite Strength do Slide, largura D = {br(p['D_estaca'], 2)} m"
                    if "infinite" in p["slide_estaca"] else
-                   f"volume de concreto (Mohr-Coulomb, c = {br(p.get('slide_concreto_c', 5000.0), 0)} kPa, "
-                   f"φ = {br(p.get('slide_concreto_phi', 45.0), 0)}°, γ = 25) com largura max(D; 1,0 m)"), "entrada / seção 3"],
+                   f"volume de concreto (Mohr-Coulomb, c = {br(p['slide_concreto_c'], 0)} kPa, "
+                   f"φ = {br(p['slide_concreto_phi'], 0)}°, γ = {br(p['gamma_concreto'], 0)} kN/m³) com largura "
+                   f"D = {br(p['D_estaca'], 2)} m"), "entrada / seção 3"],
             ["Tirantes", "Grouted Tieback; " + ("força ativa (Method A): tração = T_adm do aço, aderência = π·D·q_s/FS_b"
                                                 if p["slide_forca_tirante"] == "ativa" else
                                                 "força passiva (Method B): capacidades últimas (tração = FS_aço · T_adm; aderência = π·D·q_s)"),
              "entrada"],
-            ["Água", "linha piezométrica; no lado escavado no fundo (se acima), subindo em 1 m atrás da face", "seção 3"],
+            ["Água", "linha piezométrica; no lado escavado no fundo (se acima), com transição vertical na face", "seção 3"],
+            ["Contorno (External Boundary)", ("frente a máx(2H; 15 m), atrás a máx(L_h + H; 3H; 30 m), fundo a "
+                                              "H + ficha + máx(H; 6 m) (regra do app)")
+             if p["contorno_modo"] != "múltiplos de H" else
+             (f"frente a {br(p['contorno_lateral_H'])}·H, atrás a {br(p['contorno_lateral_H'])}·H além do tirante mais "
+              f"longo, fundo a {br(p['contorno_fundo_H'])}·H abaixo da ponta da estaca"), "entrada"],
+            ["Grelha de centros (Grid)", ("x de −1,5H a 1,0H, y de 0 a 2,0H, 20 × 20 (regra do app)"
+                                          if p["slide_grelha_modo"] == "regra do app" else
+                                          f"x de {br(p['slide_grelha_x1_H'])}H a {br(p['slide_grelha_x2_H'])}H, y de "
+                                          f"{br(p['slide_grelha_y1_H'])}H a {br(p['slide_grelha_y2_H'])}H, "
+                                          f"{p['slide_grelha_n']} × {p['slide_grelha_n']}"), "entrada"],
             ["Bulbo cortado", "reprova" if p["slide_exigir_bulbo_fora"] == "sim" else "só aviso", "entrada (GEC-4)"],
             ["q_s pessimista", "roda de novo com o menor q_s da lista (robustez)" if p["slide_qs_pessimista"] == "sim" else "não",
              "entrada"],

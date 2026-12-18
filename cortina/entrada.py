@@ -42,6 +42,7 @@ GRUPOS = [
     ("precos", "13. Preços unitários (R$)", "Usados só para comparar alternativas. Troque pelos do seu orçamento."),
     ("plaxis", "14. PLAXIS 2D", "Conexão com o PLAXIS 2D Input (servidor de scripts) e opções do modelo de elementos finitos."),
     ("slide", "14. Slide", "Motor de cálculo do Slide (aslidew.exe) e opções do equilíbrio limite."),
+    ("contorno", "15. Contorno do modelo", "Tamanho do modelo no programa: até onde vai à frente, atrás e abaixo da cortina."),
 ]
 
 TIPOS_SOLO = {   # Teixeira e Godoy (1996): E = α · K · N_SPT ; K em MPa
@@ -320,10 +321,22 @@ CAMPOS = [
     C("modelos_solo", "plaxis", "Modelos constitutivos (Material model do solo no PLAXIS)", "", "MC",
       "MC (Mohr-Coulomb), HS (Hardening Soil) ou os dois (cada alternativa roda nos dois; HS dobra o tempo).",
       "opcao", prog="plaxis", opcoes=list(MODELOS_SOLO), rotulos={"MC": "MC (Mohr-Coulomb)", "HS": "HS (Hardening Soil)", "MC e HS": "MC e HS (roda os dois)"}),
-    C("plaxis_contorno_H", "plaxis", "Contorno do modelo (Model contour no PLAXIS), em múltiplos de H", "× H", 3.5,
-      "Distância do contorno esquerdo à face e profundidade do fundo do modelo: k · H (com mínimos de 15 m à esquerda "
-      "e H + D + 6 m no fundo). Contorno curto prende o mecanismo de ruptura e superestima o FS (ΣMsf).",
-      prog="plaxis", minimo=2.0, maximo=6.0),
+    C("contorno_modo", "contorno", "Contorno do modelo (Model contour no PLAXIS) (External Boundary no Slide)", "",
+      "regra do app (com mínimos em metros)",
+      "regra do app: no PLAXIS, frente a máx(k·H; 15 m), atrás a máx(L_h + H; k·H; 30 m) e fundo a "
+      "máx(k·H; H + ficha + máx(H; 6 m)), com o k abaixo. (No Slide: frente a máx(2H; 15 m), atrás a "
+      "máx(L_h + H; 3H; 30 m) e fundo a H + ficha + máx(H; 6 m).) L_h = alcance horizontal do tirante mais longo. "
+      "múltiplos de H: frente a k_l·H da face, atrás a k_l·H além do fim do tirante mais longo e fundo a k_f·H abaixo "
+      "da ponta da estaca, sem mínimos em metros.", "opcao",
+      opcoes=["regra do app (com mínimos em metros)", "múltiplos de H"]),
+    C("plaxis_contorno_H", "contorno", "Regra do app: k (múltiplo de H) no PLAXIS", "× H", 3.5,
+      "Contorno curto prende o mecanismo de ruptura e superestima o FS (ΣMsf).", prog="plaxis", minimo=2.0, maximo=6.0,
+      se={"contorno_modo": ["regra do app (com mínimos em metros)"]}),
+    C("contorno_lateral_H", "contorno", "Múltiplos de H: frente e trás (k_l)", "× H", 3.5,
+      "Frente: contorno a k_l·H da face. Trás: a k_l·H além do fim do tirante mais longo.", minimo=0.5,
+      se={"contorno_modo": ["múltiplos de H"]}),
+    C("contorno_fundo_H", "contorno", "Múltiplos de H: fundo abaixo da ponta da estaca (k_f)", "× H", 1.0,
+      "Fundo do modelo a k_f·H abaixo da ponta da estaca.", minimo=0.1, se={"contorno_modo": ["múltiplos de H"]}),
     C("malha", "plaxis", "Malha (Element distribution do Mesh no PLAXIS)", "", "fine (0,035)",
       "Distribuição dos elementos do PLAXIS. Mais fina = mais precisa e mais lenta.", "opcao", prog="plaxis",
       opcoes=list(MALHAS)),
@@ -348,6 +361,19 @@ CAMPOS = [
       "da correlação escolhida calculado só no trecho do bulbo dentro daquele solo (N_SPT e tensão do trecho). "
       "Na força passiva (Method B) o FS_b não divide.", "opcao", prog="slide",
       opcoes=["constante (q_s médio do bulbo)", "por material (material dependent)"], rotulos={"constante (q_s médio do bulbo)": "No: Constant (um valor por tirante, q_s médio do bulbo)", "por material (material dependent)": "Yes: Material Dependent (um valor por solo atravessado)"}),
+    C("slide_grelha_modo", "slide", "Grelha de centros da busca circular (Grid no Slide)", "", "regra do app",
+      "regra do app: x de −1,5·H a 1,0·H a partir da face, y de 0 a 2,0·H acima do topo, 20 × 20 intervalos. "
+      "personalizada: os campos abaixo.", "opcao", prog="slide", opcoes=["regra do app", "personalizada"]),
+    C("slide_grelha_x1_H", "slide", "Grelha: x inicial (múltiplo de H a partir da face; negativo = à frente)", "× H", -1.5, "",
+      prog="slide", se={"slide_grelha_modo": ["personalizada"]}),
+    C("slide_grelha_x2_H", "slide", "Grelha: x final (múltiplo de H a partir da face)", "× H", 1.0, "", prog="slide",
+      se={"slide_grelha_modo": ["personalizada"]}),
+    C("slide_grelha_y1_H", "slide", "Grelha: y inicial (múltiplo de H acima do topo)", "× H", 0.0, "", prog="slide",
+      se={"slide_grelha_modo": ["personalizada"]}),
+    C("slide_grelha_y2_H", "slide", "Grelha: y final (múltiplo de H acima do topo)", "× H", 2.0, "", prog="slide",
+      se={"slide_grelha_modo": ["personalizada"]}),
+    C("slide_grelha_n", "slide", "Grelha: número de intervalos em cada direção (Grid Interval no Slide)", "", 20, "",
+      "int", prog="slide", minimo=2, maximo=60, se={"slide_grelha_modo": ["personalizada"]}),
     C("slide_prof_min", "slide", "Profundidade mínima da superfície (Minimum Depth do Surface Options no Slide)", "m", 1.5,
       "Descarta lentes rasas na face da escavação.", prog="slide"),
     C("slide_exigir_bulbo_fora", "slide", "Reprovar se a superfície crítica (Global Minimum no Slide) cortar um bulbo", "", "sim",

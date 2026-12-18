@@ -61,7 +61,11 @@ class MotorPlaxis:
     def premissas(self, p, der):
         return [
             ["Programa", "PLAXIS 2D (2024.2), deformação plana, elementos de 15 nós", "padrão dos pacotes anteriores"],
-            ["Contorno (Model contour)", f"k = {br(p.get('plaxis_contorno_H', 3.5))}: x de −max(k·H; 15) a max(L_h + H; k·H; 30) m; "
+            ["Contorno (Model contour)", (f"múltiplos de H: frente a {br(p['contorno_lateral_H'])}·H, atrás a "
+                                          f"{br(p['contorno_lateral_H'])}·H além do tirante mais longo, fundo a "
+                                          f"{br(p['contorno_fundo_H'])}·H abaixo da ponta da estaca")
+             if p["contorno_modo"] == "múltiplos de H" else
+             f"regra do app, k = {br(p['plaxis_contorno_H'])}: x de −max(k·H; 15) a max(L_h + H; k·H; 30) m; "
              "fundo a max(k·H; H + ficha + max(H; 6)) m",
              "afasta as bordas da cunha e dos bulbos"],
             ["Malha", p['malha'], "entrada"],
@@ -79,7 +83,7 @@ class MotorPlaxis:
             ["Etapas", f"F01 estaca e sobrecarga; escavação até {br(p['escavar_abaixo'])} m abaixo de cada linha, "
              "instala e protende; última escavação; Safety", "entrada"],
             ["Fase inicial", "K0 procedure (terreno horizontal)", "padrão"],
-            ["Água", "NA atrás da cortina; no lado escavado no fundo (se acima), subindo em 1 m atrás da face", "seção 3"],
+            ["Água", "NA atrás da cortina; no lado escavado no fundo (se acima), com transição vertical na face", "seção 3"],
             ["FS", "redução de c-φ (Safety) com deslocamentos zerados", "padrão"],
         ]
 

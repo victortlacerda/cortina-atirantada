@@ -21,7 +21,10 @@ def contorno(p, r, Lmax_h):
     """Contorno adotado (k = múltiplo de H, padrão 3,5): x de −max(k·H; 15) a max(L_h + H; k·H; 30);
     y de −max(k·H; H + D + max(H; 6)) a 0."""
     H, D = r["H"], r["D"]
-    k = p.get("plaxis_contorno_H", 3.5)
+    if p["contorno_modo"] == "múltiplos de H":
+        kl, kf = p["contorno_lateral_H"], p["contorno_fundo_H"]
+        return (round(-kl * H, 1), round(-(H + D + kf * H), 1), round(Lmax_h + kl * H, 1), 0.0)
+    k = p["plaxis_contorno_H"]
     xmin = -max(k * H, 15.0)
     xmax = max(Lmax_h + H, k * H, 30.0)
     ymin = -max(k * H, H + D + max(H, 6.0))
@@ -53,8 +56,8 @@ def montar_caso(p, item, derivados, modelo_solo, ident):
     zw, H = p["zw"], r["H"]
     if zw >= H:
         na = [(xmin, -zw), (xmax, -zw)] if zw < -ymin else None
-    else:   # rebaixado no lado escavado até o fundo, sobe até o NA em 1 m atrás da face
-        na = [(xmin, -H), (0.0, -H), (1.0, -zw), (xmax, -zw)]
+    else:   # rebaixado no lado escavado até o fundo; transição vertical na face da cortina
+        na = [(xmin, -H), (0.0, -H), (0.0, -zw), (xmax, -zw)]
     etapas = []
     for li in r["linhas"]:
         etapas.append({"cota": -round(min(li["z"] + p["escavar_abaixo"], H), 2), "tirantes": [li["nome"]]})
