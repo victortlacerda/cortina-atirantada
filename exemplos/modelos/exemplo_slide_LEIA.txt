@@ -1,0 +1,6 @@
+Modelo do Slide gerado pelo app para o exemplo genérico (exemplos/exemplo_generico.json), alternativa alt_3L_383956 (aprovada, FS = 1.72):
+com viga (1.ª linha na viga), 3 linha(s), s = 3,0 m, α = 20°, q_s: 100 kPa (adotado), ficha 4,0 m | T1 z=0,4 2φ Ll=7,0 Lb=4,5; T2 z=2,0 2φ Ll=6,0 Lb=6,5; T3 z=4,0 3φ Ll=6,0 Lb=10,5
+
+exemplo_slide_circular.slim: busca de superfície circular.
+exemplo_slide_nao_circular.slim: busca de superfície não circular.
+Abra no Slide 6.0 (File > Open). Os tirantes são Grouted Tieback e a estaca é Micro Pile ou volume de concreto, conforme o projeto.

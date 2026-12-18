@@ -139,6 +139,18 @@ def criar_handler(programa, trabalho):
                 if (RAIZ / "resultados").resolve() in alvo.parents:
                     return self._arquivo(alvo)
                 return self.send_error(403)
+            if u.path.startswith("/exemplos/"):
+                alvo = (RAIZ / urllib.parse.unquote(u.path[1:])).resolve()
+                if (RAIZ / "exemplos").resolve() in alvo.parents and alvo.is_file():
+                    self.send_response(200)
+                    dados = alvo.read_bytes()
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Disposition", f'attachment; filename="{alvo.name}"')
+                    self.send_header("Content-Length", str(len(dados)))
+                    self.end_headers()
+                    self.wfile.write(dados)
+                    return None
+                return self.send_error(404)
             if u.path == "/api/tirantes":
                 from . import catalogo_tirantes as K
                 return self._json({"tirantes": K.TIRANTES, "notas": (K.__doc__ or "").strip()})

@@ -99,3 +99,7 @@ details.drop summary { padding: 6px 10px; cursor: pointer; }
   padding: 4px 0; border-bottom: 1px solid #eef1f5; font-weight: normal; }
 #lista-calculadas .item-calc input { width: auto; min-width: 0; padding: 0; margin: 3px 0 0; grid-row: span 2; }
 #lista-calculadas .item-calc .desc { margin-left: 0; grid-column: 2; }
+
+.ex-lista { margin: 4px 0; padding-left: 18px; line-height: 1.8; }
+.ex-lista .dica { margin-left: 6px; }
+body.plaxis .ex-slide, body.slide .ex-plaxis { display: none; }
