@@ -23,7 +23,9 @@ GRUPOS = [
      "Altura escavada e sobrecarga no terreno atrás da cortina. O terreno é horizontal dos dois lados."),
     ("solo", "3. Camadas de solo",
      "Uma linha por camada, de cima para baixo, com os parâmetros efetivos. A última camada vai até o fundo do "
-     "modelo. Se o módulo E ficar em branco, o programa estima E pelo N_SPT (Teixeira e Godoy, 1996) e mostra a conta."),
+     "modelo. Se o módulo E ficar em branco, o programa estima E pelo N_SPT (Teixeira e Godoy, 1996) e mostra a conta. "
+     "(Dilatancy angle ψ do PLAXIS: não é entrada; o programa calcula por camada ψ = máx de φ' − 30° e 0, segundo Bolton, 1986, e "
+     "mostra o valor de cada camada em 'Valores calculados'.)"),
     ("sondagem", "4. Sondagem (N_SPT)",
      "Opcional. Perfil de N_SPT da sondagem (golpes dos 30 cm finais). Se ficar vazio, vale o N_SPT de cada "
      "camada. Usado nas correlações de atrito lateral do bulbo (Ortigão, Falconi)."),
@@ -714,6 +716,7 @@ def derivados(p):
         ka = math.tan(math.radians(45 - cm["phi"] / 2)) ** 2
         cam.append({"i": i, "nome": cm["nome"], "z_topo": z, "z_base": z + cm["espessura"], "E": E, "E_txt": txt,
                     "Eoed": Eoed, "Ka": ka, "Kp": 1 / ka, "K0": 1 - math.sin(math.radians(cm["phi"])),
+                    "phi": cm["phi"], "psi": max(cm["phi"] - 30.0, 0.0),
                     "kh": 2.1 * Eoed ** (4 / 3) / EI ** (1 / 3)})
         z += cm["espessura"]
     d["camadas"] = cam
@@ -723,6 +726,10 @@ def derivados(p):
         add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
             f"Rankine: Ka = tan²(45 − φ/2) = {br(c['Ka'], 3)}; Kp = 1/Ka = {br(c['Kp'], 3)}; "
             f"Jaky: K0 = 1 − sen φ = {br(c['K0'], 3)}")
+    if p.get("programa") == "plaxis":
+        for c in cam:
+            add(f"psi_{c['i']}", f"Dilatancy angle ψ (PLAXIS): {c['nome']}", c["psi"], "°",
+                f"Bolton (1986): ψ = máx(φ' − 30°; 0) = máx({br(c['phi'], 1)} − 30; 0) = {br(c['psi'], 1)}°")
     for c in cam:
         add(f"kh_{c['i']}", f"Coeficiente de reação horizontal: {c['nome']}", c["kh"], "kN/m³",
             f"Schmitt (1995): Eoed = E(1−ν)/((1+ν)(1−2ν)) = {br(c['Eoed'], 0)} kPa; "

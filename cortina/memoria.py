@@ -40,7 +40,8 @@ REFERENCIAS = [
     "souples. **Revue Française de Géotechnique**, Paris, n. 71, p. 3-10, 1995.",
 ]
 REF_PROGRAMA = {
-    "plaxis": ["BENTLEY SYSTEMS. **PLAXIS 2D**: reference manual. Exton: Bentley Systems, 2024."],
+    "plaxis": ["BENTLEY SYSTEMS. **PLAXIS 2D**: reference manual. Exton: Bentley Systems, 2024.",
+               "BOLTON, M. D. The strength and dilatancy of sands. **Géotechnique**, v. 36, n. 1, p. 65-78, 1986."],
     "slide": ["ROCSCIENCE. **Slide**: 2D limit equilibrium slope stability analysis. Version 6.0. Toronto: Rocscience, 2010."],
 }
 NOMES_ESC = {"melhor_reprovada": "Melhor entre as reprovadas (NÃO aprovada)", "mais_economica": "Mais econômica", "equilibrada": "Equilibrada", "mais_conservadora": "Mais conservadora"}

@@ -46,7 +46,7 @@ def montar_caso(p, item, derivados, modelo_solo, ident):
         E = derivados["camadas"][i]["E"]
         cams.append({"chave": f"C{i + 1}", "nome": cm["nome"], "y_topo": -z, "y_base": -(z + cm["espessura"]),
                      "gamma": cm["gamma"], "gamma_sat": cm["gamma_sat"], "c": cm["c"],
-                     "phi": cm["phi"], "psi": max(cm["phi"] - 30.0, 0.0), "E": E, "nu": cm["nu"], "Rinter": cm["Rinter"]})
+                     "phi": cm["phi"], "psi": derivados["camadas"][i]["psi"], "E": E, "nu": cm["nu"], "Rinter": cm["Rinter"]})
         z += cm["espessura"]
     cams = [c for c in cams if c["y_topo"] > ymin + 1e-6]
     cams[-1]["y_base"] = ymin

@@ -71,6 +71,7 @@ class MotorPlaxis:
             ["Estacas", f"placa elástica EA = {br(der['EA_parede'], 0)} kN/m, EI = {br(der['EI_parede'], 0)} kN·m²/m, "
              f"w = {br(der['w_parede'], 3)} kN/m/m, ν = 0,2, com interfaces dos dois lados", "seção 3"],
             ["Interfaces", "R_inter de cada camada (tabela de solos)", "entrada"],
+            ["Dilatância (Dilatancy angle ψ)", "ψ = máx(φ' − 30°; 0) em cada camada (valores na seção 3)", "Bolton (1986)"],
             ["Trecho livre", "âncora nó a nó elástica, EA = n · EA da cordoalha, Lspacing = s", "seção 3"],
             ["Bulbo", f"embedded beam (grout body), D = {br(p['D_bulbo'])} m, E = {br(p['E_bulbo'], 0)} GPa, "
              "T_skin = π · D · q_s (constante), sem ponta", "entrada / q_s da alternativa"],
