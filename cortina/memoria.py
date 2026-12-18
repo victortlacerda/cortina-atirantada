@@ -65,8 +65,8 @@ def _valor_campo(c, v):
 
 def secao_entradas(doc, p, programa):
     doc.h(1, "2. Dados informados pelo usuário")
-    doc.p("Tudo o que está nesta seção foi digitado (ou confirmado) pelo usuário na tela de entrada. Valores em branco "
-          "foram completados com o padrão mostrado na tela.")
+    doc.p("Tudo o que está nesta seção foi digitado (ou confirmado) pelo usuário na tela de entrada. Nenhum campo "
+          "fica em branco: campo vazio é erro e o cálculo não roda.")
     n = 0
 
     def sub(titulo):
@@ -521,38 +521,14 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     for h in res_prog:
         v, res = h["v"], h["res"]
         doc.p(f"**{h['id']}** ({h.get('variante') or 'principal'}):")
-        linhas = [["Fator de segurança global", br(v["FS"], 3), f"≥ {br(p['FS_min'])}",
-                   "ok" if v["FS"] and v["FS"] >= p["FS_min"] else "NÃO"],
-                  ["Deslocamento horizontal máximo", f"{br(v['u_max_mm'], 1)} mm ({br(v['delta_H_pct'], 3)} % de H; {v['delta_fonte']})",
-                   f"≤ {br(p['delta_H_max_pct'])} %", "ok" if "deslocamento" not in v["motivos"] else "NÃO"],
-                  ["Momento na estaca", f"{br(v['M_max'], 0)} kN·m ({v['M_fonte']})",
-                   f"≤ {br(p['M_Rd'], 0)}" if p["M_Rd"] else "não verificado", "ok" if "momento" not in v["motivos"] else "NÃO"]]
-        if v.get("recalque_mm") is not None:
-            linhas.append(["Recalque atrás da cortina (u_y para baixo no PLAXIS)", f"{br(v['recalque_mm'], 1)} mm",
-                           f"≤ {br(p['recalque_max_mm'], 0)} mm", "ok" if "recalque" not in v["motivos"] else "NÃO"])
-        if v.get("levantamento_mm"):
-            linhas.append(["Levantamento atrás da cortina (u_y para cima no PLAXIS)", f"{br(v['levantamento_mm'], 1)} mm",
-                           "informativo", "—"])
-        for t in v["tirantes"]:
-            if t.get("T_max") is not None:
-                linhas.append([f"Força no tirante {t['nome']}", f"{br(t['T_max'], 1)} kN",
-                               f"≤ {br(min(t['T_adm_aco'], t['T_adm_bulbo']), 1)} kN",
-                               "ok" if t["T_max"] <= min(t["T_adm_aco"], t["T_adm_bulbo"]) * 1.0001 else "NÃO"])
-        for extra in res.get("linhas_memoria") or []:
-            linhas.append(extra)
-        doc.tab(["Verificação", "Valor", "Limite", "Situação"], linhas)
-        for a in v.get("avisos") or []:
-            doc.p("Aviso: " + a)
+        tabela_verificacoes(doc, h, p)
         fp = figuras_caso(pasta, programa, h, p, log)
         if fp:
             doc.p(f"Modelo, fases e resultados do caso {h['id']} no {'PLAXIS 2D' if programa == 'plaxis' else 'Slide'}:")
             for arq, leg, fonte in fp:
                 doc.img(arq, leg, fonte)
     doc.h(2, f"{num}.9 Custo por metro de cortina")
-    comp = MAN.composicao(r, alt["s"], par)
-    doc.tab(["Item", "Quantidade", "Unidade", "Preço (R$)", "Subtotal (R$/m)"],
-            [[c[0], br(c[1], 2), c[2], br(c[3], 2), br(c[4], 2)] for c in comp] +
-            [["**Total**", "", "", "", f"**{br(sum(c[4] for c in comp), 2)}**"]])
+    _custo(doc, r, alt, par)
     doc.h(2, f"{num}.10 Gráficos de esforços, empuxos, forças nos tirantes e deslocamentos")
     if graf:
         for arq, leg, fonte in graf:
@@ -562,6 +538,46 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     doc.h(2, f"{num}.11 Croquis")
     for arq, leg in figs or []:
         doc.img(arq, leg, "elaborada pelo programa (croqui em escala)")
+
+
+def _custo(doc, r, alt, par):
+    comp = MAN.composicao(r, alt["s"], par)
+    doc.tab(["Item", "Quantidade", "Unidade", "Preço (R$)", "Subtotal (R$/m)"],
+            [[c[0], br(c[1], 2), c[2], br(c[3], 2), br(c[4], 2)] for c in comp] +
+            [["**Total**", "", "", "", f"**{br(sum(c[4] for c in comp), 2)}**"]])
+
+
+def tabela_geometria(doc, item, p):
+    alt, r = item["alt"], item["manual"]
+    doc.tab(["Tirante", "z (m)", "α (°)", "s (m)", "Aço", "L livre (m)", "L bulbo (m)", "L total (m)", "Protensão (kN)"],
+            [[li["nome"], br(li["z"]), br(alt["alfa"], 0), br(alt["s"]), li.get("aco") or li["n_cord"], br(li["L_livre"], 1),
+              br(li["L_bulbo"], 1), br(li["L_livre"] + li["L_bulbo"], 1), br(li["protensao"], 0)] for li in r["linhas"]])
+
+
+def tabela_verificacoes(doc, h, p):
+    v, res = h["v"], h["res"]
+    linhas = [["Fator de segurança global", br(v["FS"], 3), f"≥ {br(p['FS_min'])}",
+               "ok" if v["FS"] and v["FS"] >= p["FS_min"] else "NÃO"],
+              ["Deslocamento horizontal máximo", f"{br(v['u_max_mm'], 1)} mm ({br(v['delta_H_pct'], 3)} % de H; {v['delta_fonte']})",
+               f"≤ {br(p['delta_H_max_pct'])} %", "ok" if "deslocamento" not in v["motivos"] else "NÃO"],
+              ["Momento na estaca", f"{br(v['M_max'], 0)} kN·m ({v['M_fonte']})",
+               f"≤ {br(p['M_Rd'], 0)}" if p["M_Rd"] else "não verificado", "ok" if "momento" not in v["motivos"] else "NÃO"]]
+    if v.get("recalque_mm") is not None:
+        linhas.append(["Recalque atrás da cortina (u_y para baixo no PLAXIS)", f"{br(v['recalque_mm'], 1)} mm",
+                       f"≤ {br(p['recalque_max_mm'], 0)} mm", "ok" if "recalque" not in v["motivos"] else "NÃO"])
+    if v.get("levantamento_mm"):
+        linhas.append(["Levantamento atrás da cortina (u_y para cima no PLAXIS)", f"{br(v['levantamento_mm'], 1)} mm",
+                       "informativo", "—"])
+    for t in v["tirantes"]:
+        if t.get("T_max") is not None:
+            linhas.append([f"Força no tirante {t['nome']}", f"{br(t['T_max'], 1)} kN",
+                           f"≤ {br(min(t['T_adm_aco'], t['T_adm_bulbo']), 1)} kN",
+                           "ok" if t["T_max"] <= min(t["T_adm_aco"], t["T_adm_bulbo"]) * 1.0001 else "NÃO"])
+    for extra in res.get("linhas_memoria") or []:
+        linhas.append(extra)
+    doc.tab(["Verificação", "Valor", "Limite", "Situação"], linhas)
+    for a in v.get("avisos") or []:
+        doc.p("Aviso: " + a)
 
 
 def quadro_decisao(doc, num, esc, extras, familias, linhas_rank, por_id, analisadas, rot):
@@ -727,10 +743,23 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     doc.p("Correlações citadas por outra fonte: Costa Nunes (1987), q_s = c' + σ'_r · tan φ', apud HACHICH et al. "
           "(1998); Falconi (2005), q_s = 10 · N_SPT, correlação da prática de projeto de tirantes no Brasil. As "
           "publicações originais não foram conferidas pelo programa.")
-    pm = pasta / nome_memoria
+    arqs = {}
+    if p.get("memoria_tipo", "completa") != "simplificada":
+        arqs.update(exportar(doc, pasta / nome_memoria, log))
+    if "simplificada" in p.get("memoria_tipo", "completa"):
+        ds = gerar_simplificada(p, analisadas, esc, por_id, figs, motor, pasta, itens, total, extras, linhas_rank,
+                                familias, log)
+        arqs.update({k + "_simplificada": v for k, v in exportar(ds, pasta / (nome_memoria + "_simplificada"),
+                                                                     log).items()})
+    arqs["triagem"] = pasta / "triagem.csv"
+    return arqs
+
+
+def exportar(doc, pm, log=print):
+    """HTML, PDF e Word da memória na pasta pm."""
     pm.mkdir(parents=True, exist_ok=True)
     html = DOC.para_html(doc, pm / "memoria_de_calculo.html")
-    arqs = {"html": html, "triagem": pasta / "triagem.csv"}
+    arqs = {"html": html}
     try:
         tex = DOC.para_latex(doc, pm / "tex", "memoria_de_calculo")
         pdf, _ = DOC.para_pdf(tex, html, log)
@@ -747,3 +776,105 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     except Exception as e:  # noqa: BLE001
         log(f"  Word falhou: {e}")
     return arqs
+
+
+def calculos_principais(doc, sec, item, p):
+    """Resumo das contas da triagem de uma solução: empuxo, carga, aço, trecho livre, bulbo, ficha, momento e
+    deslocamento pela viga, cada um com a fórmula e o resultado (o passo a passo está na memória completa)."""
+    alt, r = item["alt"], item["manual"]
+    w = item.get("viga") or {}
+    doc.h(2, f"{sec} Cálculos principais")
+    doc.p(f"Empuxo (diagrama aparente): p_a = (f · P'a + P_w) / H = ({br(p['fator_aparente'])} · {br(r['Pa'], 1)} + "
+          f"{br(r['Pw'], 1)}) / {br(r['H'])} = **{br(r['p_aparente'], 2)} kPa**.")
+    rows = []
+    for li in r["linhas"]:
+        rows.append([li["nome"], f"{br(li['Th_kN_m'], 1)} · {br(alt['s'])} / cos {br(alt['alfa'], 0)}° = **{br(li['T'], 1)}**",
+                     f"{li['aco_curto'] if li.get('aco_curto') else li['aco']}: T_adm = {br(li['T_adm_aco'], 1)}",
+                     f"{br(li['L_cunha'], 2)} + {br(li['folga_cunha'], 2)} → **{br(li['L_livre'], 1)}**",
+                     f"{br(li['T'], 1)} · {br(p['FS_bulbo'])} / (π · {br(p['D_bulbo'], 2)} · {br(li['qs'], 1)}) → "
+                     f"**{br(li['L_bulbo'], 1)}**", br(li["margem"], 2)])
+    doc.tab(["Tirante", "Carga T = T_h · s / cos α (kN)", "Aço (kN)", "Trecho livre = cunha + folga (m)",
+             "Bulbo = T · FS_b / (π · D · q_s) (m)", "Margem"], rows,
+            "Margem = menor entre T_adm do aço e do bulbo, dividido por T.")
+    doc.p(f"Ficha (apoio livre, passivo / FS_p = {br(p['FS_passivo'])}): mínima {br(r['Dmin'], 2)} m → adotada "
+          f"**{br(r['D'], 2)} m**. Momento estimado: máx(balanço {br(r['M_bal'], 1)}; vão {br(r['M_vao'], 1)}; "
+          f"abaixo da última linha {br(r['M_inf'], 1)}) = {br(r['M_est'], 1)} kN·m/m = **{br(r['M_estaca'], 1)} kN·m "
+          "por estaca**."
+          + (f" Viga sobre apoio elástico: deslocamento máximo **{br(w['u_max_mm'], 1)} mm** (δ/H = "
+             f"{br(w['delta_H_pct'], 3)} %), momento máximo **{br(w['M_max_estaca'], 1)} kN·m por estaca**." if w else ""))
+
+
+def gerar_simplificada(p, analisadas, esc, por_id, figs, motor, pasta, itens, total, extras, linhas_rank, familias,
+                       log=print):
+    """Memória simplificada: dados de entrada, resultado (quadro de decisão), e para cada escolhida a geometria, as
+    verificações, os gráficos de esforços, os prints do programa e o corte. Sem o passo a passo das contas."""
+    programa = motor.nome if motor else p.get("programa", "")
+    rot = motor.rotulo if motor else "programa"
+    t = time.localtime()
+    meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+             "novembro", "dezembro"]
+    doc = DOC.Documento(f"Memória de cálculo simplificada: {p['nome']}", f"Cortina atirantada, {rot}",
+                        meta={"empresa": p.get("empresa") or "", "autor": p.get("responsavel") or "",
+                              "obra": p.get("obra") or "", "local": p.get("cidade") or "",
+                              "data": f"{meses[t.tm_mon - 1]} de {t.tm_year}",
+                              "natureza": "Memória de cálculo simplificada de cortina de estacas atirantada: dados de "
+                                          f"entrada, resultados do {rot}, gráficos e prints principais. As contas passo "
+                                          "a passo estão na memória completa. Gerada em "
+                                          f"{time.strftime('%d/%m/%Y %H:%M')}."})
+    doc.h(1, "1. Objetivo")
+    doc.p(f"Cortina de estacas atirantada para escavação de H = {br(p['H'])} m, verificada no {rot}. "
+          + (f"Combinações estudadas: {total}; fecham no cálculo manual: {len(itens)}; calculadas no {rot}: "
+             f"{len({h['id_alt'] for h in analisadas})}." if total > 1 else "Solução única montada pelo usuário.")
+          + " Esta é a versão simplificada: o passo a passo das contas está na memória completa.")
+    secao_entradas(doc, p, programa)
+    num = 3
+    principais = {k: v for k, v in esc.items() if not k.startswith("familia:")}
+    if principais and "melhor_reprovada" not in principais and len(por_id) > 1:
+        quadro_decisao(doc, num, principais, extras, familias, linhas_rank, por_id, analisadas, rot)
+        num += 1
+    for arq, leg, fonte in (figs or {}).get("|fs_param") or []:
+        doc.h(1, f"{num}. FS × parâmetro variado")
+        doc.img(arq, leg, fonte)
+        num += 1
+    ordem = [k for k in esc if k.startswith("escolhida:")] or \
+        ["mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"]
+    vistas = set()
+    for chave in ordem:
+        if chave not in esc or esc[chave] not in por_id or esc[chave] in vistas:
+            continue
+        vistas.add(esc[chave])
+        item = por_id[esc[chave]]
+        doc.h(1, f"{num}. {NOMES_ESC.get(chave, 'Solução')}: {esc[chave]}")
+        doc.p(item["descricao"])
+        doc.h(2, f"{num}.1 Geometria")
+        tabela_geometria(doc, item, p)
+        r = item["manual"]
+        doc.p(f"Estaca: D = {br(p['D_estaca'])} m a cada {br(p['s_estaca'])} m, comprimento H + ficha = "
+              f"{br(r['H'])} + {br(r['D'])} = **{br(r['H'] + r['D'])} m**. Custo: **R$ "
+              f"{br(r['custo']['total'], 0)}/m**.")
+        for arq, leg in figs.get(chave) or []:
+            if "_corte" in Path(arq).name:
+                doc.img(arq, leg, "elaborada pelo programa (croqui em escala)")
+        calculos_principais(doc, f"{num}.2", item, p)
+        doc.h(2, f"{num}.3 Verificações no {rot}")
+        res_prog = [h for h in analisadas if h["id_alt"] == esc[chave]]
+        if not res_prog:
+            doc.p(f"Não calculada no {rot}.")
+        for h in res_prog:
+            doc.p(f"**{h['id']}** ({h.get('variante') or 'principal'}):")
+            tabela_verificacoes(doc, h, p)
+        doc.h(2, f"{num}.4 Gráficos de esforços, empuxos, forças nos tirantes e deslocamentos")
+        for arq, leg, fonte in figs.get(chave + "|graf") or []:
+            doc.img(arq, leg, fonte)
+        prints = []
+        for h in res_prog:
+            prints += [f for f in figuras_caso(pasta, programa, h, p, log)
+                       if programa == "slide" or any(k in Path(f[0]).name for k in
+                                                     ("modelo", "curva_msf", "Utot", "utot", "mecanismo", "dUtot"))
+                       or "Output" in f[2]]
+        if prints:
+            doc.h(2, f"{num}.5 Prints e modelo do {rot}")
+            for arq, leg, fonte in prints:
+                doc.img(arq, leg, fonte)
+        num += 1
+    return doc

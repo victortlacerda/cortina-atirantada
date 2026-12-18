@@ -126,6 +126,11 @@ CAMPOS = [
     C("empresa", "projeto", "Empresa / escritório", "", "", "Opcional. Topo da capa da memória (padrão ABNT).", "txt"),
     C("cidade", "projeto", "Cidade", "", "", "Opcional. Rodapé da capa, com o mês e o ano.", "txt"),
     C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
+    C("memoria_tipo", "projeto", "Memória de cálculo", "", "completa",
+      "completa: todas as contas passo a passo (triagem, empuxos, aço, bulbo, ficha, viga sobre apoio elástico, custo). "
+      "simplificada: só os dados de entrada, o quadro de decisão, a geometria e as verificações de cada solução, os "
+      "gráficos de esforços e os prints principais do programa (pasta memoria_simplificada). As duas: gera as duas.",
+      "opcao", opcoes=["completa", "simplificada", "completa e simplificada"]),
     # 2. geometria
     C("H", "geometria", "Altura de escavação H (última fase do Staged construction no PLAXIS) (geometria do External Boundary no Slide)", "m", 8.0,
       "Desnível entre o terreno atrás da cortina e o fundo da escavação.", minimo=1.0, maximo=30.0),

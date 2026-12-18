@@ -451,7 +451,8 @@ function mostrarResultado(rs) {
   d.append(el("p", {}, `${rs.combinacoes} combinações; ${rs.fecham} fecham no cálculo manual; ` +
     `${rs.analisadas.length} caso(s) na tabela abaixo. Tempo: ${rs.segundos} s.`));
   const links = el("p", { class: "links" });
-  const nomes = { html: "Memória (HTML)", pdf: "Memória (PDF)", docx: "Memória (Word)", triagem: "Triagem (CSV)" };
+  const nomes = { html: "Memória (HTML)", pdf: "Memória (PDF)", docx: "Memória (Word)", triagem: "Triagem (CSV)",
+    html_simplificada: "Simplificada (HTML)", pdf_simplificada: "Simplificada (PDF)", docx_simplificada: "Simplificada (Word)" };
   for (const [k, v] of Object.entries(rs.arquivos || {})) links.append(el("a", { href: "/" + v, target: "_blank" },
     (nomes[k.split(" ")[0]] || k.split(" ")[0]) + (k.includes(" (memoria_") ? " " + k.split(" (memoria_")[1].replace(")", "") : "")));
   links.append(el("button", { class: "sec peq", onclick: () => api("/api/abrir_pasta", { pasta: rs.pasta }) }, "Abrir a pasta"));
