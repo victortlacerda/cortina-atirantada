@@ -74,7 +74,7 @@ function campoHTML(c, valor) {
 function tabelaCamadas(cams) {
   const cols = ESQ.camada_colunas;
   const t = el("table", { class: "tab", id: "tab-camadas" });
-  t.append(el("tr", {}, ...cols.map((c) => el("th", {}, c.rot + (c.un ? ` (${c.un})` : ""))), el("th", {}, "")));
+  t.append(el("tr", {}, ...cols.map((c) => el("th", {}, c.rot + (c.un ? ` (${c.un})` : ""))), el("th", {}, "Remover")));
   for (const cm of cams) t.append(linhaCamada(cm));
   const add = el("button", { class: "sec peq", onclick: (e) => { e.preventDefault();
     const ult = coletarCamadas().slice(-1)[0] || {};
@@ -91,7 +91,8 @@ function linhaCamada(cm) {
       inp = el("select", { "data-k": c.k });
       for (const o of ESQ.tipos_solo) inp.append(el("option", { value: o }, o));
       inp.value = cm.tipo || "silte";
-    } else inp = el("input", { "data-k": c.k, value: cm[c.k] ?? "", size: c.k === "nome" ? 18 : 5 });
+    } else inp = el("input", { "data-k": c.k, value: cm[c.k] ?? "", size: c.k === "nome" ? 18 : 5,
+                               title: cm[c.k] ?? "" });
     inp.addEventListener("input", agendar);
     inp.addEventListener("focus", () => { grupoAtivo = "solo"; desenhar(); });
     tr.append(el("td", {}, inp));
@@ -103,7 +104,7 @@ function linhaCamada(cm) {
 
 function tabelaSondagem(son) {
   const t = el("table", { class: "tab", id: "tab-sondagem" });
-  t.append(el("tr", {}, el("th", {}, "Profundidade (m)"), el("th", {}, "N_SPT"), el("th", {}, "")));
+  t.append(el("tr", {}, el("th", {}, "Profundidade (m)"), el("th", {}, "N_SPT"), el("th", {}, "Remover")));
   const linha = (s) => {
     const tr = el("tr", { class: "spt" }, el("td", {}, el("input", { "data-k": "prof", value: s.prof ?? "" })),
       el("td", {}, el("input", { "data-k": "N", value: s.N ?? "" })));

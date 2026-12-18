@@ -357,7 +357,7 @@ CAMADA_COLUNAS = [
     ("gamma", "γ natural (γunsat no PLAXIS) (Unit Weight no Slide)", "kN/m³", "num"),
     ("gamma_sat", "γ saturado (γsat no PLAXIS) (Saturated Unit Weight no Slide)", "kN/m³", "num"),
     ("c", "c' (c'ref no PLAXIS) (Cohesion no Slide)", "kPa", "num"),
-    ("phi", "φ' (φ' no PLAXIS) (Phi no Slide)", "°", "num"), ("E", "E (E' ou E50,ref no PLAXIS; vazio = pelo N)", "MPa", "num"),
+    ("phi", "φ' (φ' no PLAXIS) (Phi no Slide)", "°", "num"), ("E", "E (E' ou E50,ref no PLAXIS) (vazio = estimado pelo N_SPT)", "MPa", "num"),
     ("nu", "ν (ν' no PLAXIS)", "", "num"),
     ("NSPT", "N_SPT médio", "golpes", "num"), ("Rinter", "R_inter (Rinter no PLAXIS)", "", "num"),
 ]
@@ -521,6 +521,20 @@ def normalizar(p):
         if z is not None and n is not None:
             son.append({"prof": z, "N": n})
     base["sondagem"] = sorted(son, key=lambda s: s["prof"])
+    # N_SPT vazio: sem sondagem, o N da camada é o que entra no E (Teixeira e Godoy) e no q_s (Ortigão, Falconi)
+    if not son:
+        usa_N = [m for m in (base.get("v_qs") or []) if m in ("ortigao", "falconi", "minimo")]
+        for i, d in enumerate(cams, 1):
+            if d.get("NSPT"):
+                continue
+            nome = d.get("nome") or f"camada {i}"
+            if not d.get("E"):
+                erros.append(f"camada {i} ({nome}): sem N_SPT e sem E. Informe o E (MPa) ou o N_SPT, ou preencha a "
+                             "sondagem (seção 4)")
+            if usa_N:
+                erros.append(f"camada {i} ({nome}): sem N_SPT, as correlações de q_s pelo N (Ortigão, Falconi e "
+                             "'menor dos três') não têm valor. Informe o N_SPT ou a sondagem, ou use na seção 11 "
+                             "Costa Nunes ou um q_s adotado (kPa)")
     if not erros and base["q_x2"] <= base["q_x1"] and base["q"] > 0:
         erros.append("o fim da sobrecarga deve ficar depois do início")
     return base, erros

@@ -77,3 +77,10 @@ a.botao-link:hover { background: #eaf2fd; }
 
 /* campos condicionais: o atributo hidden precisa vencer o display de .campo */
 [hidden] { display: none !important; }
+
+/* tabela de camadas: nome, tipo e ν legíveis; rola na horizontal se a tela for estreita */
+.tabela-camadas { overflow-x: auto; }
+#tab-camadas input[data-k="nome"] { min-width: 150px; }
+#tab-camadas select[data-k="tipo"] { min-width: 150px; }
+#tab-camadas input[data-k="nu"], #tab-camadas input[data-k="Rinter"] { min-width: 56px; }
+#tab-camadas input { min-width: 56px; }
