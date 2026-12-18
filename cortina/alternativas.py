@@ -29,8 +29,12 @@ def ident(alt):
     d = {k: alt.get(k) for k in chaves + ["fator_carga"]}
     if alt.get("fator_linhas"):
         d["fator_linhas"] = alt["fator_linhas"]
+    for k in ("zs", "Ll_user", "Lb_user", "D_user"):      # solução própria
+        if alt.get(k) is not None:
+            d[k] = alt[k]
     txt = json.dumps(d, sort_keys=True)
-    return f"alt_{int(alt['n_linhas'])}L_{hashlib.md5(txt.encode()).hexdigest()[:6]}"
+    pref = "sol" if alt.get("forcar") else "alt"
+    return f"{pref}_{int(alt['n_linhas'])}L_{hashlib.md5(txt.encode()).hexdigest()[:6]}"
 
 
 def descrever(alt, r):

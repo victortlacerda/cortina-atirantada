@@ -21,6 +21,14 @@
   </div>
 </header>
 
+<nav id="abas">
+  <button data-aba="dados" class="ativa">1. Dados do projeto</button>
+  <button data-aba="otimizador">2. Otimizador</button>
+  <button data-aba="propria">2. Solução própria (sem otimizador)</button>
+  <button data-aba="calcular">3. Calcular e resultados</button>
+  <span class="dica" id="modo-atual"></span>
+</nav>
+
 <main>
   <section id="formulario"></section>
 
@@ -44,11 +52,18 @@
 
 <section id="rodar" class="cartao largo">
   <h2>Calcular</h2>
-  <p>
+  <p class="modo-linha" id="modo-linha"></p>
+  <p class="so-otimizador">
     <b>Só triagem</b>: dimensiona à mão todas as combinações, estima o deslocamento de cada uma (viga sobre apoio
     elástico) e gera a memória, sem abrir o programa de cálculo (segundos a 1 minuto).<br>
     <b id="rot-rodar">Rodar no programa</b>: faz a triagem e leva as melhores alternativas ao programa, que monta o
     modelo, calcula, lê os resultados, corrige as reprovadas e gera a memória com FS e deslocamento de cada caso.
+  </p>
+  <p class="so-propria">
+    <b>Só cálculo manual</b>: calcula a sua cortina à mão (cargas, aço, viga sobre apoio elástico) e gera a memória,
+    sem abrir o programa.<br>
+    <b>Rodar no programa</b>: monta o modelo da sua cortina no programa, calcula, lê os resultados e gera a memória
+    com as verificações, os gráficos e os prints.
   </p>
   <div id="bloco-plaxis" class="so-plaxis">
     <label>Senha do servidor de scripts do PLAXIS (não fica salva):
@@ -60,7 +75,7 @@
     <button id="bt-triagem" class="sec">Só triagem (sem o programa)</button>
     <button id="bt-rodar">Rodar no programa</button>
   </div>
-  <div class="memoria-alts">
+  <div class="memoria-alts so-otimizador">
     <h3>Memória de alternativas específicas</h3>
     <details id="drop-calculadas" class="drop">
       <summary id="sum-calculadas">Alternativas já calculadas no programa (carregando...)</summary>

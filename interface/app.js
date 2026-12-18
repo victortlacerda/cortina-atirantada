@@ -127,12 +127,49 @@ function montarFormulario(proj) {
     if (g.id === "solo") corpo.append(tabelaCamadas(proj.camadas || []));
     else if (g.id === "sondagem") corpo.append(tabelaSondagem(proj.sondagem || []));
     for (const c of ESQ.campos.filter((c) => c.g === g.id)) corpo.append(campoHTML(c, proj[c.k] ?? c.padrao));
-    const det = el("details", { class: "grupo", "data-g": g.id }, el("summary", {}, g.titulo), corpo);
+    const det = el("details", { class: "grupo", "data-g": g.id, "data-aba": ABA_DO_GRUPO[g.id] || "dados" },
+      el("summary", {}, g.titulo), corpo);
     if (i < 11) det.open = true;
     det.addEventListener("toggle", () => { if (det.open) { grupoAtivo = g.id; desenhar(); } });
     f.append(det);
   });
   condicionais();
+  mostrarAba(proj.modo === "solução própria" ? "propria" : abaAtual === "calcular" ? "calcular" : "dados");
+}
+
+// ------------------------------------------------------------------ abas
+// Dados do projeto | Otimizador | Solução própria | Calcular. A aba Otimizador ou Solução própria escolhe o modo.
+const ABA_DO_GRUPO = { variar: "otimizador", otimizador: "otimizador", propria: "propria", modo: "nenhuma" };
+let abaAtual = "dados";
+
+function modoAtual() { const i = $("#f_modo"); return i ? i.value : "otimizador"; }
+
+function mostrarAba(aba) {
+  abaAtual = aba;
+  if (aba === "otimizador" || aba === "propria") {
+    const i = $("#f_modo");
+    if (i) i.value = aba === "propria" ? "solução própria" : "otimizador";
+  }
+  document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
+  document.querySelectorAll("#formulario > details.grupo").forEach((d) => {
+    d.hidden = d.dataset.aba !== aba;
+    if (aba !== "dados" && !d.hidden) d.open = true;
+  });
+  $("main").hidden = aba === "calcular";
+  $("#rodar").hidden = aba !== "calcular";
+  $("#exemplos").hidden = aba !== "calcular";
+  const propria = modoAtual() === "solução própria";
+  document.body.classList.toggle("modo-propria", propria);
+  const nome = PROG === "plaxis" ? "PLAXIS 2D" : "Slide";
+  const txt = propria ? "Modo: solução própria (uma cortina montada por você, sem otimizador)"
+    : "Modo: otimizador (estuda várias alternativas e escolhe)";
+  $("#modo-atual").textContent = txt + ". Troque nas abas 2.";
+  $("#modo-linha").textContent = txt + ".";
+  $("#bt-triagem").textContent = propria ? "Só cálculo manual (sem o programa)" : "Só triagem (sem o programa)";
+  $("#bt-rodar").textContent = `Rodar no ${nome}` + (propria ? " (solução própria)" : " (otimizador)");
+  if (aba === "propria") grupoAtivo = "propria";
+  if (aba === "otimizador") grupoAtivo = "variar";
+  agendar();
 }
 
 function coletarCamadas() {
@@ -204,6 +241,12 @@ function exemplo(p) {
   const folga = Math.max(num(p.folga_cunha_abs, 1.5), num(p.folga_cunha_H, 0.2) * H);
   const comViga = p.viga_topo === "com viga" || p.viga_topo === "comparar com e sem";
   const tir = [];
+  if (p.modo === "solução própria") {
+    const zs = listaNum(p.p_zs), ll = listaNum(p.p_L_livre), lb = listaNum(p.p_L_bulbo), ap = num(p.p_alfa, 15) * Math.PI / 180;
+    zs.forEach((z, k) => { if (z < H) tir.push({ nome: "T" + (k + 1), z, Lc: Math.max((H - z) / (Math.cos(ap) * Math.tan(th) + Math.sin(ap)), 0),
+      Ll: ll[k] || 0, Lb: lb[k] || 0, a: ap }); });
+    return { H, D: num(p.p_ficha, 3), tir, alfa: num(p.p_alfa, 15), s: num(p.p_s, 2), phi, comViga, cams };
+  }
   for (let k = 0; k < n; k++) {
     // com viga e 1.ª linha na viga: uma linha em z = h/2 e as demais a partir de z1
     const naV = comViga && p.linha1_viga === "na viga";
@@ -233,8 +276,9 @@ function desenhar() {
     variar: "Exemplo com o primeiro valor de cada lista. O programa testa todas as combinações.",
     empuxo: "Em destaque: ficha (trecho da estaca abaixo do fundo) e zona passiva.",
   };
-  $("#legenda-croqui").textContent = (txt[grupoAtivo] || "") +
-    " Exemplo de layout: 1.º valor das listas da seção 11 (livre pela cunha, bulbo ilustrativo).";
+  $("#legenda-croqui").textContent = p.modo === "solução própria"
+    ? "Sua solução: profundidades, trechos livres, bulbos e ficha da aba Solução própria. Tracejado vermelho: cunha ativa."
+    : (txt[grupoAtivo] || "") + " Exemplo de layout: 1.º valor das listas da aba Otimizador (livre pela cunha, bulbo ilustrativo).";
 }
 
 function corteSVG(p, ex) {
@@ -541,6 +585,8 @@ async function iniciar() {
     const r = await api("/api/salvar", coletar());
     alert(r.ok ? `Projeto salvo em ${r.arquivo}` : "Não foi possível salvar.");
   });
+  document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => {
+    mostrarAba(b.dataset.aba); window.scrollTo(0, 0); }));
   $("#bt-triagem").addEventListener("click", () => rodar(true));
   $("#bt-rodar").addEventListener("click", () => rodar(false));
   $("#bt-memoria-alts").addEventListener("click", () => {

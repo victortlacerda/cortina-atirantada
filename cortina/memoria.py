@@ -44,7 +44,7 @@ REF_PROGRAMA = {
                "BOLTON, M. D. The strength and dilatancy of sands. **Géotechnique**, v. 36, n. 1, p. 65-78, 1986."],
     "slide": ["ROCSCIENCE. **Slide**: 2D limit equilibrium slope stability analysis. Version 6.0. Toronto: Rocscience, 2010."],
 }
-NOMES_ESC = {"melhor_reprovada": "Melhor entre as reprovadas (NÃO aprovada)", "mais_economica": "Mais econômica", "equilibrada": "Equilibrada", "mais_conservadora": "Mais conservadora"}
+NOMES_ESC = {"solucao": "Solução própria (montada pelo usuário)", "melhor_reprovada": "Melhor entre as reprovadas (NÃO aprovada)", "mais_economica": "Mais econômica", "equilibrada": "Equilibrada", "mais_conservadora": "Mais conservadora"}
 br = E.br
 
 
@@ -639,57 +639,76 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                               "natureza": f"Memória de cálculo de cortina de estacas atirantada: dimensionamento, "
                                           f"verificação no {rot} e escolha da alternativa. Gerada em "
                                           f"{time.strftime('%d/%m/%Y %H:%M')}."})
+    propria = "solucao" in esc
     doc.h(1, "1. Objetivo e método")
-    doc.p(f"Estudar alternativas de cortina de estacas atirantada para escavação de H = {br(p['H'])} m e escolher a mais "
-          f"econômica, a equilibrada e a mais conservadora entre as aprovadas. Combinações estudadas: **{total}**; "
-          f"fecham no cálculo manual: **{len(itens)}**; calculadas no {rot}: **{len({h['id_alt'] for h in analisadas})}**.")
-    doc.lista([f"Triagem: cada combinação das listas de 'Alternativas a estudar' (seção 2.{secao_variar(p, programa)}) é dimensionada à mão (seção 3).",
-               "Deslocamento e momento estimados em toda alternativa pela viga sobre apoio elástico.",
-               "Seleção: fronteira de Pareto custo × robustez; as escolhidas vão para o programa.",
-               f"{rot}: " + (motor.descricao_metodo if motor else "não usado nesta rodada (só triagem)."),
-               "As reprovadas voltam corrigidas na rodada seguinte (ficha, trecho livre, carga ou mais linhas).",
-               "Ranking entre as aprovadas: mais econômica (menor custo), mais conservadora (maior margem sobre os "
-               "critérios) e equilibrada (mais perto do ponto ideal custo × margem)."])
+    if propria:
+        doc.p(f"Calcular e verificar no {rot} a cortina de estacas atirantada montada pelo usuário para escavação de "
+              f"H = {br(p['H'])} m (modo solução própria, sem otimizador). A geometria (profundidades, trechos livres, "
+              "bulbos e ficha) é a do usuário; o programa calcula as cargas, dimensiona o aço, estima deslocamento e "
+              "momento pela viga sobre apoio elástico, roda o modelo e verifica os critérios. Quando a geometria fica "
+              "abaixo de um mínimo calculado, a memória avisa.")
+    else:
+        doc.p(f"Estudar alternativas de cortina de estacas atirantada para escavação de H = {br(p['H'])} m e escolher a mais "
+              f"econômica, a equilibrada e a mais conservadora entre as aprovadas. Combinações estudadas: **{total}**; "
+              f"fecham no cálculo manual: **{len(itens)}**; calculadas no {rot}: **{len({h['id_alt'] for h in analisadas})}**.")
+        doc.lista([f"Triagem: cada combinação das listas de 'Alternativas a estudar' (seção 2.{secao_variar(p, programa)}) é dimensionada à mão (seção 3).",
+                   "Deslocamento e momento estimados em toda alternativa pela viga sobre apoio elástico.",
+                   "Seleção: fronteira de Pareto custo × robustez; as escolhidas vão para o programa.",
+                   f"{rot}: " + (motor.descricao_metodo if motor else "não usado nesta rodada (só triagem)."),
+                   "As reprovadas voltam corrigidas na rodada seguinte (ficha, trecho livre, carga ou mais linhas).",
+                   "Ranking entre as aprovadas: mais econômica (menor custo), mais conservadora (maior margem sobre os "
+                   "critérios) e equilibrada (mais perto do ponto ideal custo × margem)."])
     if p.get("obs"):
         doc.p("Observações do usuário: " + p["obs"])
     secao_entradas(doc, p, programa)
     secao_adotados(doc, adot, motor, p, der)
     secao_tensoes(doc, perfil, p)
-    doc.h(1, "5. Triagem")
-    from .alternativas import pareto
-    secao_triagem_passos(doc, p, par, programa)
-    front = pareto([x for x in itens if x["manual"]["ok"]])
-    doc.p(f"{len(itens)} alternativas fecham. Fronteira de Pareto custo × robustez com {len(front)} alternativas "
-          "(robustez = menor margem entre tirantes com o q_s pessimista, ficha e momento, mais um bônus pelas folgas):")
-    doc.tab(["Alternativa", "Custo (R$/m)", "Robustez", "δ viga (mm)", "δ/H (%)", "Descrição"],
-            [[x["alt"]["id"], br(x["manual"]["custo"]["total"], 0), br(x["manual"]["robustez"], 2),
-              br((x.get("viga") or {}).get("u_max_mm"), 1), br((x.get("viga") or {}).get("delta_H_pct"), 3),
-              x["descricao"]] for x in front[:25]])
-    for arq, leg, fonte in (figs or {}).get("|triagem_param") or []:
-        doc.img(arq, leg, fonte)
-    def familia(x):
-        if not x["alt"].get("viga_topo"):
-            return "sem viga"
-        return "com viga, 1.ª linha na viga" if x["manual"].get("linha_na_viga") else "com viga, 1.ª linha abaixo (longarina)"
-    fams = sorted({familia(x) for x in itens})
-    if len(fams) > 1:
-        doc.h(2, "Viga de coroamento e posição da 1.ª linha")
-        doc.p("Menor custo de cada família, por número de linhas. 'Com viga, 1.ª linha na viga': a viga faz o papel "
-              "da longarina da 1.ª linha. 'Com viga, 1.ª linha abaixo': a viga existe e a 1.ª linha tem longarina "
-              "própria abaixo dela. 'Sem viga': não paga a viga. O cálculo não dá ganho estrutural à viga.")
-        rows = []
-        for f in fams:
-            for n in sorted({x["alt"]["n_linhas"] for x in itens}):
-                xs = [x for x in itens if familia(x) == f and x["alt"]["n_linhas"] == n]
-                if xs:
-                    b = min(xs, key=lambda x: x["manual"]["custo"]["total"])
-                    rows.append([f, n, len(xs), br(b["manual"]["custo"]["total"], 0),
-                                 br((b.get("viga") or {}).get("u_max_mm"), 1), b["alt"]["id"]])
-        doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
+    if propria:
+        x0 = por_id[esc["solucao"]]
+        doc.h(1, "5. Solução própria")
+        doc.p(x0["descricao"])
+        av = x0["manual"].get("avisos_usuario") or []
+        if av:
+            doc.p("**Avisos** (geometria do usuário abaixo de um mínimo calculado ou fora de uma regra da seção 2):")
+            doc.lista(av)
+        else:
+            doc.p("A geometria atende todos os mínimos calculados e as regras de geometria.")
+    else:
+        doc.h(1, "5. Triagem")
+        from .alternativas import pareto
+        secao_triagem_passos(doc, p, par, programa)
+        front = pareto([x for x in itens if x["manual"]["ok"]])
+        doc.p(f"{len(itens)} alternativas fecham. Fronteira de Pareto custo × robustez com {len(front)} alternativas "
+              "(robustez = menor margem entre tirantes com o q_s pessimista, ficha e momento, mais um bônus pelas folgas):")
+        doc.tab(["Alternativa", "Custo (R$/m)", "Robustez", "δ viga (mm)", "δ/H (%)", "Descrição"],
+                [[x["alt"]["id"], br(x["manual"]["custo"]["total"], 0), br(x["manual"]["robustez"], 2),
+                  br((x.get("viga") or {}).get("u_max_mm"), 1), br((x.get("viga") or {}).get("delta_H_pct"), 3),
+                  x["descricao"]] for x in front[:25]])
+        for arq, leg, fonte in (figs or {}).get("|triagem_param") or []:
+            doc.img(arq, leg, fonte)
+        def familia(x):
+            if not x["alt"].get("viga_topo"):
+                return "sem viga"
+            return "com viga, 1.ª linha na viga" if x["manual"].get("linha_na_viga") else "com viga, 1.ª linha abaixo (longarina)"
+        fams = sorted({familia(x) for x in itens})
+        if len(fams) > 1:
+            doc.h(2, "Viga de coroamento e posição da 1.ª linha")
+            doc.p("Menor custo de cada família, por número de linhas. 'Com viga, 1.ª linha na viga': a viga faz o papel "
+                  "da longarina da 1.ª linha. 'Com viga, 1.ª linha abaixo': a viga existe e a 1.ª linha tem longarina "
+                  "própria abaixo dela. 'Sem viga': não paga a viga. O cálculo não dá ganho estrutural à viga.")
+            rows = []
+            for f in fams:
+                for n in sorted({x["alt"]["n_linhas"] for x in itens}):
+                    xs = [x for x in itens if familia(x) == f and x["alt"]["n_linhas"] == n]
+                    if xs:
+                        b = min(xs, key=lambda x: x["manual"]["custo"]["total"])
+                        rows.append([f, n, len(xs), br(b["manual"]["custo"]["total"], 0),
+                                     br((b.get("viga") or {}).get("u_max_mm"), 1), b["alt"]["id"]])
+            doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
     tabela_analisadas(doc, analisadas, por_id, p, motor, figs)
     num = 7
     principais = {k: v for k, v in esc.items() if not k.startswith("familia:")}
-    if principais and "melhor_reprovada" not in principais:
+    if principais and "melhor_reprovada" not in principais and not propria:
         quadro_decisao(doc, num, principais, extras, familias, linhas_rank, por_id, analisadas, rot)
         num += 1
     if not principais or "melhor_reprovada" in principais:
@@ -700,7 +719,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                  if esc else ""))
         num += 1
     mostradas = {}
-    ordem = ["mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"] + \
+    ordem = ["solucao", "mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"] + \
         [k for k in esc if k.startswith("familia:")]
     pedidas = [k for k in esc if k.startswith("escolhida:")]
     if pedidas:      # memória de alternativas escolhidas pelo usuário: só o passo a passo delas
@@ -829,7 +848,7 @@ def gerar_simplificada(p, analisadas, esc, por_id, figs, motor, pasta, itens, to
     secao_entradas(doc, p, programa)
     num = 3
     principais = {k: v for k, v in esc.items() if not k.startswith("familia:")}
-    if principais and "melhor_reprovada" not in principais and len(por_id) > 1:
+    if principais and "melhor_reprovada" not in principais and "solucao" not in principais:
         quadro_decisao(doc, num, principais, extras, familias, linhas_rank, por_id, analisadas, rot)
         num += 1
     for arq, leg, fonte in (figs or {}).get("|fs_param") or []:
@@ -837,7 +856,7 @@ def gerar_simplificada(p, analisadas, esc, por_id, figs, motor, pasta, itens, to
         doc.img(arq, leg, fonte)
         num += 1
     ordem = [k for k in esc if k.startswith("escolhida:")] or \
-        ["mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"]
+        ["solucao", "mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"]
     vistas = set()
     for chave in ordem:
         if chave not in esc or esc[chave] not in por_id or esc[chave] in vistas:

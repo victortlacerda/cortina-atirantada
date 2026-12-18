@@ -72,7 +72,12 @@ def momento_trecho_inferior(tab, zn, zfim, fs_p, H):
 DESCARTE = {"motivo": None}
 
 
-def _descarte(motivo):
+def _v(x):
+    """Número com vírgula decimal para os avisos."""
+    return f"{x:.2f}".replace(".", ",")
+
+
+def _descarte_(motivo):
     """Guarda por que a última alternativa não fechou (contagem da triagem) e devolve None."""
     DESCARTE["motivo"] = motivo
     return None
@@ -83,24 +88,44 @@ def avaliar(perfil, alt, par):
     f_protensao, folga_ficha (e fator_carga opcional). Devolve dict ou None se não fecha."""
     H, n = perfil.H, int(alt["n_linhas"])
     viga = int(alt.get("viga_topo", 0))
-    if viga == 2:                         # uma linha na própria viga (z = h/2) e as demais a partir de z1
+    forcar = bool(alt.get("forcar"))      # solução própria: regras viram avisos e a geometria do usuário vale
+    avisos = []
+
+    def _parar(motivo):
+        """True = descarta a alternativa. Na solução própria vira aviso e o cálculo segue."""
+        if forcar:
+            avisos.append(motivo)
+            return False
+        _descarte_(motivo)
+        return True
+    if alt.get("zs"):
+        zs_t = [round(float(z), 2) for z in alt["zs"]]
+    elif viga == 2:                         # uma linha na própria viga (z = h/2) e as demais a partir de z1
         zs_t = [round(par["h_viga"] / 2, 2)] + [round(alt["z1"] + k * alt["vao"], 2) for k in range(n - 1)]
     else:
         zs_t = [round(alt["z1"] + k * alt["vao"], 2) for k in range(n)]
-    r = {"zs": zs_t, "ok": True, "motivos": []}
-    if n - (1 if viga == 2 else 0) > 1 and alt["vao"] < par.get("vao_min", 0.0) - 1e-9:
-        return _descarte("vão entre linhas menor que o mínimo")
+    r = {"zs": zs_t, "ok": True, "motivos": [], "avisos_usuario": avisos}
+    gaps = [b - a for a, b in zip(zs_t[(1 if viga == 2 else 0):], zs_t[(2 if viga == 2 else 1):])]
+    if gaps and min(gaps) < par.get("vao_min", 0.0) - 1e-9:
+        if _parar("vão entre linhas menor que o mínimo"):
+            return None
     if not viga and zs_t[0] < par.get("z1_min_sem_viga", 0.0) - 1e-9:
-        return _descarte("sem viga: 1.ª linha rasa demais")                       # sem viga: 1.ª linha precisa de cobertura e longarina própria
+        if _parar("sem viga: 1.ª linha rasa demais"):
+            return None                       # sem viga: 1.ª linha precisa de cobertura e longarina própria
     na_viga = viga == 2                   # 1.ª linha ancorada na própria viga
-    if viga and (n > 1 or viga == 1) and alt["z1"] < par.get("h_viga", 0.0) + par.get("folga_viga_linha1", 0.0) - 1e-9:
-        return _descarte("1.ª linha sem espaço abaixo da viga")                       # abaixo da viga: espaço para a longarina e a cabeça do tirante
+    z_abaixo = zs_t[1] if (viga == 2 and n > 1) else zs_t[0]
+    if viga and (n > 1 or viga == 1) and z_abaixo < par.get("h_viga", 0.0) + par.get("folga_viga_linha1", 0.0) - 1e-9:
+        if _parar("1.ª linha sem espaço abaixo da viga"):
+            return None                       # abaixo da viga: espaço para a longarina e a cabeça do tirante
     if zs_t[-1] > H - par["vao_min_fundo"] + 1e-9:
-        return _descarte("última linha perto demais do fundo")
+        if _parar("última linha perto demais do fundo"):
+            return None
     if n > 1 and H - zs_t[-1] > par["vao_max_fundo"] + 1e-9:
-        return _descarte("vão da última linha até o fundo maior que o máximo")
+        if _parar("vão da última linha até o fundo maior que o máximo"):
+            return None
     if n == 1 and H - zs_t[-1] > par["vao_max_fundo_1linha"] + 1e-9:
-        return _descarte("vão da última linha até o fundo maior que o máximo")
+        if _parar("vão da última linha até o fundo maior que o máximo"):
+            return None
     cache = perfil.__dict__.setdefault("_cache", {})
     if "tab" not in cache:
         cache["tab"] = perfil.tabela(H + par["ficha_max"] + 1.0)
@@ -124,13 +149,19 @@ def avaliar(perfil, alt, par):
             T1 = (_integra(zs, lambda i: sa[i] + uw[i], 0.0, H + Dm) - _integra(zs, lambda i: sp[i] / fs_p, H, H + Dm))
             cache[("fe", zn)] = (Dm, Mi, T1, Ma, Mp)
     if cache[("fe", zn)] is None:
-        return _descarte("ficha não fecha (apoio livre sem equilíbrio)")
+        avisos.append("ficha não fecha (apoio livre sem equilíbrio)")
+        return _descarte_("ficha não fecha (apoio livre sem equilíbrio)")
     Dmin, Minf, T_1linha, Ma, Mp = cache[("fe", zn)]
     if ("bal", zs_t[0]) not in cache:
         cache[("bal", zs_t[0])] = _integra(zs, lambda i: (sa[i] + uw[i]) * (zs_t[0] - zs[i]), 0.0, zs_t[0])
     D = arred(max(Dmin, par["ficha_min"]) + alt["folga_ficha"], par["passo_ficha"])
-    if D > par["ficha_max"] + 1e-9:
-        return _descarte("ficha acima da máxima")
+    if alt.get("D_user") is not None:               # solução própria: ficha do usuário
+        if alt["D_user"] < Dmin - 1e-9:
+            avisos.append(f"ficha {_v(alt['D_user'])} m abaixo da mínima calculada {_v(Dmin)} m (apoio livre)")
+        D = float(alt["D_user"])
+    elif D > par["ficha_max"] + 1e-9:
+        if _parar("ficha acima da máxima"):
+            return None
     # viga como apoio fixo no topo (1.ª linha abaixo da viga): o topo recebe a área de influência de 0 a z1/2
     topo_fixo = bool(viga) and not na_viga and par.get("viga_apoio") == "fixo"
     meio = [zs_t[0] / 2 if topo_fixo else 0.0] + [(zs_t[k] + zs_t[k + 1]) / 2 for k in range(n - 1)] + [(zs_t[-1] + H) / 2]
@@ -154,13 +185,20 @@ def avaliar(perfil, alt, par):
         T = Th[k] * alt["s"] / math.cos(a)
         aco = dimensionar_aco(T, alt, par)
         if aco is None:
-            return _descarte("aço: tirante pede mais que o máximo de cordoalhas / catálogo")
+            avisos.append(f"T{k + 1}: aço: tirante pede mais que o máximo de cordoalhas / catálogo")
+            return _descarte_("aço: tirante pede mais que o máximo de cordoalhas / catálogo")
         ncord = aco["n_cord"]
         L_cunha = max((H - z) / (math.cos(a) * math.tan(theta) + math.sin(a)), 0.0)
         Ll_min = max(L_cunha + folga, par["livre_min"])
         Ll = arred(Ll_min + alt["folga_livre"], pc)
         Lb = par["bulbo_min"]
-        for _ in range(6):
+        user = bool(alt.get("Ll_user"))
+        if user:                                     # solução própria: comprimentos do usuário
+            Ll, Lb = float(alt["Ll_user"][k]), float(alt["Lb_user"][k])
+            if Ll < Ll_min - 1e-9:
+                avisos.append(f"T{k + 1}: trecho livre {_v(Ll)} m abaixo do mínimo calculado {_v(Ll_min)} m "
+                              "(cunha ativa + folga)")
+        for _ in range(0 if user else 6):
             qs, det = QS.qs_bulbo(alt["qs"], perfil, z, alt["alfa"], Ll, Lb, par["atrito"])
             Lb_novo = max(arred(T * par["FS_bulbo"] / (math.pi * par["D_bulbo"] * qs) + alt["folga_bulbo"], pc),
                           par["bulbo_min"])
@@ -168,8 +206,13 @@ def avaliar(perfil, alt, par):
                 break
             Lb = Lb_novo
         qs, det = QS.qs_bulbo(alt["qs"], perfil, z, alt["alfa"], Ll, Lb, par["atrito"])
-        if Lb > par["bulbo_max"] + 1e-9 or math.pi * par["D_bulbo"] * Lb * qs / par["FS_bulbo"] < T - 1e-6:
-            return _descarte("bulbo acima do máximo")
+        if user:
+            Lb_nec = T * par["FS_bulbo"] / (math.pi * par["D_bulbo"] * qs)
+            if Lb < Lb_nec - 1e-6:
+                avisos.append(f"T{k + 1}: bulbo {_v(Lb)} m abaixo do necessário T·FS_b/(π·D·q_s) = {_v(Lb_nec)} m")
+        elif Lb > par["bulbo_max"] + 1e-9 or math.pi * par["D_bulbo"] * Lb * qs / par["FS_bulbo"] < T - 1e-6:
+            if _parar("bulbo acima do máximo"):
+                return None
         qs_pess = min(QS.qs_bulbo(m, perfil, z, alt["alfa"], Ll, Lb, par["atrito"])[0]
                       for m in par.get("qs_opcoes", [alt["qs"]]))
         T_aco = aco["T_adm"]

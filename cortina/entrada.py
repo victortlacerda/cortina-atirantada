@@ -39,6 +39,14 @@ GRUPOS = [
      "Cada combinação destas listas vira uma alternativa de cortina, dimensionada à mão em segundos. As melhores "
      "(custo x robustez) vão para o programa de cálculo. Escreva os valores separados por vírgula."),
     ("criterios", "12. Critérios de aceitação", "O que uma alternativa precisa atender no programa de cálculo."),
+    ("modo", "Modo de cálculo", "Otimizador: estuda várias alternativas e escolhe. Solução própria: você monta uma "
+     "cortina e o programa calcula e verifica só ela."),
+    ("otimizador", "Otimizador: rodadas no programa", "Quantas alternativas vão para o programa e quantas rodadas de correção."),
+    ("propria", "Solução própria",
+     "Monte uma cortina do seu jeito. Os dados do projeto (solo, estaca, aço, critérios, preços, programa) são os da "
+     "aba Dados do projeto. O aço de cada linha é dimensionado pelo programa (o menor que atende a carga, na família "
+     "escolhida em 'Aço do tirante'); trecho livre, bulbo e ficha são os seus, e o programa avisa quando ficam "
+     "abaixo do mínimo calculado."),
     ("precos", "13. Preços unitários (R$)", "Usados só para comparar alternativas. Troque pelos do seu orçamento."),
     ("plaxis", "14. PLAXIS 2D", "Conexão com o PLAXIS 2D Input (servidor de scripts) e opções do modelo de elementos finitos."),
     ("slide", "14. Slide", "Motor de cálculo do Slide (aslidew.exe) e opções do equilíbrio limite."),
@@ -294,14 +302,31 @@ CAMPOS = [
     C("recalque_max_mm", "criterios", "Recalque máximo atrás da cortina (u_y para baixo no PLAXIS)", "mm", 25.0,
       "Recalque do terreno atrás da cortina calculado pelo PLAXIS: só o deslocamento vertical para baixo. O "
       "levantamento (u_y para cima) aparece à parte na memória e não reprova.", prog="plaxis"),
-    C("pareto_max", "criterios", "Máximo de alternativas na rodada 1 (pontos de Pareto)", "", 20,
+    C("pareto_max", "otimizador", "Máximo de alternativas na rodada 1 (pontos de Pareto)", "", 20,
       "Na rodada 1 vão para o programa todos os pontos da fronteira de Pareto custo × robustez (mais as escolhas "
       "obrigatórias: extremos, casos comparados e um por número de linhas), até este limite. Se a fronteira for "
       "menor, vale 'Alternativas por rodada'.", "int"),
-    C("n_software", "criterios", "Alternativas por rodada no programa", "", 10,
+    C("n_software", "otimizador", "Alternativas por rodada no programa", "", 10,
       "Quantas alternativas da triagem vão para o PLAXIS/Slide em cada rodada.", "int"),
-    C("rodadas", "criterios", "Rodadas", "", 2,
+    C("rodadas", "otimizador", "Rodadas", "", 2,
       "Rodada 1: vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos comparados). Rodada 2 em diante: cada reprovada volta corrigida conforme o motivo. Todo acréscimo é calculado. FS, deslocamento ou recalque: r = FS_mín/FS (ou δ/δ_máx, recalque/máx), e cada versão multiplica uma coisa por r: ficha, trecho livre, bulbo ou fator de carga (arredondados para cima), e outra com uma linha a mais (vãos redistribuídos igualmente até o fundo). Aço ou bulbo: cada linha redimensionada com a sua força no PLAXIS. Bulbo cortado pela superfície no Slide: trecho livre até o corte + máx(1,5 m; 0,2·H) (FHWA GEC-4). Momento ou deslocamento: mais uma linha. Correção com geometria igual a uma já calculada é pulada; vagas que sobram são completadas com as próximas da triagem. Com 1, só a seleção inicial.", "int"),
+    # modo e solução própria
+    C("modo", "modo", "Modo de cálculo", "", "otimizador", "Escolhido pelas abas Otimizador / Solução própria.", "opcao",
+      opcoes=["otimizador", "solução própria"]),
+    C("p_zs", "propria", "Profundidade de cada linha de tirantes (z, do topo)", "m", "2.0, 5.0",
+      "Uma profundidade por linha, de cima para baixo, separadas por vírgula. Com a 1.ª linha na própria viga, a "
+      "primeira é z = h_viga/2.", "lista"),
+    C("p_s", "propria", "Espaçamento horizontal dos tirantes (Lspacing no PLAXIS) (Out-of-Plane Spacing do Grouted Tieback no Slide)", "m", 2.0, ""),
+    C("p_alfa", "propria", "Inclinação dos tirantes (orientação do Node-to-node anchor no PLAXIS) (Orientation do Grouted Tieback no Slide)", "°", 15.0, "Abaixo da horizontal."),
+    C("p_qs", "propria", "Atrito do bulbo q_s (Skin resistance no PLAXIS) (Bond Strength no Slide)", "kPa ou método", "minimo",
+      "Um só: ortigao, falconi, costa_nunes, minimo ou um número em kPa.", "txt"),
+    C("p_L_livre", "propria", "Trecho livre de cada linha (Node-to-node anchor no PLAXIS) (trecho sem bulbo do Grouted Tieback no Slide)", "m", "6.0, 5.0",
+      "Um valor por linha, na ordem das profundidades.", "lista"),
+    C("p_L_bulbo", "propria", "Bulbo de cada linha (Embedded beam row no PLAXIS) (Bond Length no Slide)", "m", "6.0, 6.0",
+      "Um valor por linha, na ordem das profundidades.", "lista"),
+    C("p_ficha", "propria", "Ficha (estaca abaixo do fundo da escavação)", "m", 3.0, ""),
+    C("p_f_protensao", "propria", "Fator de protensão: protensão / carga de projeto (Prestress force do Node-to-node anchor no PLAXIS)", "", 1.0,
+      "Protensão de cada linha = fator · T de projeto da linha.", prog="plaxis"),
     # 13. preços
     C("pr_perfuracao_injecao_m", "precos", "Perfuração, bainha e injeção", "R$/m de tirante", 300.0, ""),
     C("pr_cordoalha_m", "precos", "Cordoalha (com graxa e bainha)", "R$/m de cordoalha", 15.0, "", se={"tirante_aco": ["cordoalha", "comparar cordoalha e barra"]}),
@@ -407,6 +432,11 @@ SE_EXTRA = {
     "hs_fator_Eoed": _HS, "hs_fator_Eur": _HS, "hs_m": _HS, "hs_pref": _HS, "hs_nu_ur": _HS,
 }
 for _c in CAMPOS:
+    if _c["g"] in ("variar", "otimizador"):
+        SE_EXTRA[_c["k"]] = dict(SE_EXTRA.get(_c["k"], {}), modo=["otimizador"])
+    elif _c["g"] == "propria":
+        SE_EXTRA[_c["k"]] = dict(SE_EXTRA.get(_c["k"], {}), modo=["solução própria"])
+for _c in CAMPOS:
     if _c["k"] in SE_EXTRA:
         _c["se"] = dict(_c.get("se") or {}, **SE_EXTRA[_c["k"]])
 _POR_CHAVE = {c["k"]: c for c in CAMPOS}
@@ -482,6 +512,58 @@ def _num(v):
     return float(str(v).replace(",", ".").strip())
 
 
+def _num_ou_none(v):
+    try:
+        return _num(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def erros_propria(b):
+    """Coerência da solução própria: uma linha por profundidade, e cada escolha de comparação definida."""
+    e = []
+    zs, ll, lb = b.get("p_zs") or [], b.get("p_L_livre") or [], b.get("p_L_bulbo") or []
+    if any(not isinstance(x, (int, float)) for x in zs + ll + lb):
+        e.append("solução própria: profundidades, trechos livres e bulbos têm de ser números")
+        return e
+    if not (len(zs) == len(ll) == len(lb)):
+        e.append(f"solução própria: {len(zs)} profundidade(s), {len(ll)} trecho(s) livre(s) e {len(lb)} bulbo(s); "
+                 "informe um valor de cada por linha")
+    if zs != sorted(zs) or len(set(zs)) != len(zs):
+        e.append("solução própria: as profundidades das linhas têm de crescer de cima para baixo")
+    if zs and isinstance(b.get("H"), (int, float)) and zs[-1] >= b["H"]:
+        e.append("solução própria: a última linha tem de ficar acima do fundo da escavação")
+    if any(x <= 0 for x in ll + lb):
+        e.append("solução própria: trecho livre e bulbo têm de ser maiores que zero")
+    q = str(b.get("p_qs") or "").strip()
+    if not q:
+        e.append("solução própria: informe o q_s (método ou kPa)")
+    elif _num_ou_none(q) is None and q not in ("minimo", "ortigao", "falconi", "costa_nunes"):
+        e.append(f"solução própria: q_s '{q}' inválido (ortigao, falconi, costa_nunes, minimo ou kPa)")
+    for k, rot in (("viga_topo", "Viga de coroamento"), ("linha1_viga", "Posição da 1.ª linha com viga"),
+                   ("tirante_aco", "Aço do tirante")):
+        c = _POR_CHAVE.get(k)
+        if c and visivel(c, b) and str(b.get(k, "")).startswith("comparar"):
+            e.append(f"solução própria: em '{rot}' (aba Dados do projeto) escolha uma opção; comparar é só do otimizador")
+    return e
+
+
+def solucao_propria(p):
+    """Alternativa única montada pelo usuário (entra no cálculo manual com geometria imposta)."""
+    zs = [float(z) for z in p["p_zs"]]
+    op, modo = p.get("viga_topo", "sem viga"), p.get("linha1_viga", "")
+    vt = 0 if op == "sem viga" else (2 if modo == "na viga" else 1)
+    q = _num_ou_none(p["p_qs"])
+    alt = {"n_linhas": len(zs), "z1": zs[0] if vt != 2 or len(zs) == 1 else zs[1],
+           "vao": max([b - a for a, b in zip(zs, zs[1:])] or [0.0]), "s": p["p_s"], "alfa": p["p_alfa"],
+           "qs": q if q is not None else str(p["p_qs"]).strip(), "folga_livre": 0.0, "folga_bulbo": 0.0,
+           "cord_extra": 0, "f_protensao": p.get("p_f_protensao", 1.0) if p.get("programa") == "plaxis" else 1.0,
+           "folga_ficha": 0.0, "viga_topo": vt, "aco": p.get("tirante_aco", "cordoalha"),
+           "zs": zs, "Ll_user": [float(x) for x in p["p_L_livre"]], "Lb_user": [float(x) for x in p["p_L_bulbo"]],
+           "D_user": p["p_ficha"], "forcar": True}
+    return alt
+
+
 def lista(v):
     """'1, 2, 3' ou '1.5; 2' -> [1.0, 2.0]; textos ficam texto (métodos de q_s, modelos)."""
     if isinstance(v, (list, tuple)):
@@ -547,12 +629,14 @@ def normalizar(p):
                 base[c["k"]] = x
             elif c["tipo"] == "lista":
                 base[c["k"]] = lista(v)
-                if not base[c["k"]]:
+                if not base[c["k"]] and visivel(c, base):
                     erros.append(f"{c['rot']}: lista vazia")
             else:
                 base[c["k"]] = "" if v is None else str(v)
         except (TypeError, ValueError):
             erros.append(f"{c['rot']}: valor inválido ({v!r})")
+    if base.get("modo") == "solução própria":
+        erros += erros_propria(base)
     cams = []
     for i, cm in enumerate(base.get("camadas") or [], 1):
         d = dict(cm)
@@ -588,7 +672,8 @@ def normalizar(p):
     base["sondagem"] = sorted(son, key=lambda s: s["prof"])
     # N_SPT vazio: o N entra no E (Teixeira e Godoy) e no q_s (Ortigão, Falconi). Sem N na camada vale o da
     # sondagem; sem nenhum dos dois, é erro (o programa não supõe valor).
-    usa_N = [m for m in (base.get("v_qs") or []) if m in ("ortigao", "falconi", "minimo")]
+    usa_N = [m for m in ([base.get("p_qs")] if base.get("modo") == "solução própria" else base.get("v_qs") or [])
+             if m in ("ortigao", "falconi", "minimo")]
     z = 0.0
     for i, d in enumerate(cams, 1):
         z_topo, z = z, z + (d.get("espessura") or 0.0)
@@ -797,7 +882,11 @@ def parametros(p):
     par["atrito"] = {"NSPT_perfil": [(s["prof"], s["N"]) for s in p.get("sondagem") or []],
                      "N_max": p["N_max"], "abaixo_impenetravel": False,
                      "sigma_r": d["sigma_r"], "qs_max": p["qs_max"]}
-    par["qs_opcoes"] = list(p["v_qs"])
+    if p.get("modo") == "solução própria":
+        q = _num_ou_none(p["p_qs"])
+        par["qs_opcoes"] = [q if q is not None else str(p["p_qs"]).strip()]
+    else:
+        par["qs_opcoes"] = list(p["v_qs"])
     par["derivados"] = d
     return par
 

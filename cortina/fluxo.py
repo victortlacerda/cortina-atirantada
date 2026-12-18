@@ -76,6 +76,7 @@ def verificar(res, item, p, par):
     v["recalque_mm"] = res.get("recalque_mm")
     v["levantamento_mm"] = res.get("levantamento_mm")
     v["tirantes"] = res.get("tirantes") or []
+    v["avisos"] += [f"solução própria: {a}" for a in (item["manual"].get("avisos_usuario") or [])]
     if v["FS"] is None:
         v["motivos"].append("sem FS")
     elif v["FS"] < p["FS_min"]:
@@ -181,8 +182,22 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
         log(f"\n=== {txt}")
         prog(etapa=txt, detalhe="")
 
-    etapa("1. Triagem manual de todas as combinações")
-    itens, total = A.triagem(perfil, E.grade(p), par, log)
+    propria = p.get("modo") == "solução própria"
+    if propria:
+        etapa("1. Solução própria: cálculo manual da cortina montada pelo usuário")
+        alt = E.solucao_propria(p)
+        M.DESCARTE["motivo"] = None
+        r = M.avaliar(perfil, alt, par)
+        if r is None:
+            raise ValueError("A solução própria não fecha no cálculo manual: " + (M.DESCARTE["motivo"] or "?")
+                             + ". Ajuste a geometria na aba Solução própria.")
+        alt["id"] = A.ident(alt)
+        itens, total = [{"alt": alt, "manual": r}], 1
+        for a_ in r.get("avisos_usuario") or []:
+            log(f"  AVISO: {a_}")
+    else:
+        etapa("1. Triagem manual de todas as combinações")
+        itens, total = A.triagem(perfil, E.grade(p), par, log)
     if not itens:
         raise ValueError("Nenhuma alternativa fecha no cálculo manual. Aumente as listas (linhas, vãos, espaçamentos), "
                          "o bulbo máximo ou a ficha máxima, e confira os parâmetros do solo.")
@@ -224,14 +239,16 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
                 log(f"Ainda não calculadas no {motor.rotulo}: {', '.join(x['alt']['id'] for x in fila)}. "
                     "Calculando só estas (sem rodada de correção).")
         else:
-            n_rodadas = p["rodadas"]
+            n_rodadas = 1 if propria else p["rodadas"]
         abriu = False
         if not alternativas or fila:
             motor.abrir(p, log)
             abriu = True
         tempos = []
         try:
-            if not alternativas:
+            if propria:
+                fila = list(itens)
+            elif not alternativas:
                 n1 = max(p["n_software"], min(A.n_pareto(itens, p["delta_H_max_pct"]), p.get("pareto_max", 20)))
                 fila = A.selecionar(itens, n1, assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
                 if n1 > p["n_software"]:
@@ -335,8 +352,10 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
         if len({fn(l["id_alt"]) for l in linhas} - {None}) > 1:
             for f, v in A.ranking_completo(linhas, fn)[2].items():
                 familias[f"{nome}: {f}"] = v
-    if not esc:
+    if not esc and not propria:
         log("\nNenhuma alternativa aprovada: veja os motivos na memória e amplie as listas de alternativas.")
+    if propria:          # uma solução só: sem ranking nem famílias
+        esc, extras, familias = {"solucao": itens[0]["alt"]["id"]}, {}, {}
     esc_mem = dict(esc)
     for f, v in familias.items():
         esc_mem["familia:" + f] = v["id"]
@@ -379,7 +398,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
     resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
     resumo["graficos"] = lista_graficos(figs, esc_mem)
     gravar_json(pasta / "resumo.json", resumo)
-    log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")
+    log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html') or arqs.get('html_simplificada')}")
     return resumo
 
 
