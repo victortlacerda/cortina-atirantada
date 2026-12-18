@@ -25,6 +25,8 @@ def projeto(programa):
     base = E.padrao(programa)
     base.update(p)
     base.update(nome=f"Exemplo padrao {programa}", programa=programa, n_software=5, rodadas=2, pareto_max=5)
+    if programa == "slide":     # estaca como volume de concreto Mohr-Coulomb (c = 5000 kPa, φ = 45°)
+        base.update(slide_estaca="volume de concreto (c e φ)", slide_concreto_c=5000.0, slide_concreto_phi=45.0)
     return base
 
 
@@ -47,8 +49,9 @@ def slide():
         f"{ida} ({'aprovada, ' if e else 'NÃO aprovada, '}FS = {fs:.2f}):\n{desc}\n\n"
         "exemplo_slide_circular.slim: busca de superfície circular.\n"
         "exemplo_slide_nao_circular.slim: busca de superfície não circular.\n"
-        "Abra no Slide 6.0 (File > Open). Os tirantes são Grouted Tieback e a estaca é Micro Pile ou volume de "
-        "concreto, conforme o projeto.\n", encoding="utf-8")
+        "Abra no Slide 6.0 (File > Open). Os tirantes são Grouted Tieback (Bond Strength constante, q_s médio do bulbo) e a "
+        "estaca é um volume de concreto com a largura da estaca, material Mohr-Coulomb com c = 5000 kPa e "
+        "φ = 45°.\n", encoding="utf-8")
     print("Slide:", sorted(x.name for x in DEST.glob("exemplo_slide*")))
 
 
@@ -74,8 +77,16 @@ def plaxis():
     if res_slide.exists():
         esc = json.loads(res_slide.read_text(encoding="utf-8")).get("escolhas") or {}
         ida = (esc.get("equilibrada") or esc.get("mais_economica") or {}).get("id")
-    item = next((x for x in itens if x["alt"]["id"] == ida), None) \
-        or A.selecionar(itens, 1, crit_delta=p["delta_H_max_pct"])[0]
+    item = next((x for x in itens if x["alt"]["id"] == ida), None)
+    if item is None and ida:     # alternativa corrigida na rodada 2: refaz o cálculo manual dela
+        from cortina import manual as M
+        hist = json.loads((res_slide.parent / "analisadas.json").read_text(encoding="utf-8"))
+        alt = next((h["alt"] for h in hist if h["id_alt"] == ida and h.get("alt")), None)
+        r = M.avaliar(perfil, alt, par) if alt else None
+        if r is not None:
+            item = {"alt": alt, "manual": r}
+            A.deslocamento([item], perfil, par, [c["kh"] for c in der["camadas"]], lambda *_: None)
+    item = item or A.selecionar(itens, 1, crit_delta=p["delta_H_max_pct"])[0]
     item["descricao"] = A.descrever(item["alt"], item["manual"])
     ms = E.MODELOS_SOLO[p["modelos_solo"]][0]
     caso = MOD.montar_caso(p, item, der, ms, "exemplo_plaxis")
