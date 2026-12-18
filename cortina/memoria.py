@@ -7,6 +7,7 @@ das três escolhidas (mais econômica, equilibrada, mais conservadora) → custo
 from __future__ import annotations
 
 import math
+import re
 import time
 from pathlib import Path
 
@@ -19,6 +20,17 @@ REFERENCIAS = [
     "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 5629**: tirantes ancorados no terreno: projeto e execução. "
     "Rio de Janeiro: ABNT, 2018.",
     "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 6118**: projeto de estruturas de concreto. Rio de Janeiro: ABNT, 2023.",
+    "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 7483**: cordoalhas de aço para estruturas de concreto protendido: "
+    "especificação. Rio de Janeiro: ABNT, 2021.",
+    "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **NBR 11682**: estabilidade de encostas. Rio de Janeiro: ABNT, 2009.",
+    "JÁKY, J. A nyugalmi nyomás tényezője [O coeficiente de empuxo em repouso]. **Magyar Mérnök- és Építész-Egylet "
+    "Közlönye**, Budapest, p. 355-358, 1944.",
+    "SABATINI, P. J.; PASS, D. G.; BACHUS, R. C. **Ground anchors and anchored systems**. Washington, DC: Federal "
+    "Highway Administration, 1999. (Geotechnical Engineering Circular No. 4, FHWA-IF-99-015).",
+    "TEIXEIRA, A. H.; GODOY, N. S. Análise, projeto e execução de fundações rasas. In: HACHICH, W. et al. (ed.). "
+    "**Fundações**: teoria e prática. 2. ed. São Paulo: Pini, 1998.",
+    "TERZAGHI, K.; PECK, R. B.; MESRI, G. **Soil mechanics in engineering practice**. 3. ed. New York: John Wiley & "
+    "Sons, 1996.",
     "HACHICH, W. et al. (ed.). **Fundações**: teoria e prática. 2. ed. São Paulo: Pini, 1998.",
     "ORTIGÃO, J. A. R. Ensaios de arrancamento para projeto de solo grampeado. **Solos e Rochas**, São Paulo, v. 20, "
     "n. 1, p. 39-43, 1997.",
@@ -652,7 +664,10 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
               + (["Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API "
                   "usada: confira o modelo salvo (.p2dx) na primeira rodada."] if programa == "plaxis" else [])
               + (motor.limitacoes if motor else []))
-    doc.referencias(REFERENCIAS + (REF_PROGRAMA.get(programa, [])))
+    doc.referencias(sorted(REFERENCIAS + REF_PROGRAMA.get(programa, []), key=lambda r: re.sub(r"\d+", lambda m: m.group(0).zfill(6), r.replace("*", ""))))
+    doc.p("Correlações citadas por outra fonte: Costa Nunes (1987), q_s = c' + σ'_r · tan φ', apud HACHICH et al. "
+          "(1998); Falconi (2005), q_s = 10 · N_SPT, correlação da prática de projeto de tirantes no Brasil. As "
+          "publicações originais não foram conferidas pelo programa.")
     pm = pasta / "memoria"
     pm.mkdir(parents=True, exist_ok=True)
     html = DOC.para_html(doc, pm / "memoria_de_calculo.html")
