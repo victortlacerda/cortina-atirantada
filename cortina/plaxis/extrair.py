@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 from .api import conectar, nome_de, opcional, tentar, valor
 
@@ -113,13 +114,33 @@ def curva_msf(g_o, ex, caso, log):
         return None
     utot = ex.tipo("Soil", "Utot")
     curva = {"ponto": pt, "msf": [], "u_mm": []}
-    for st in list(seg[-1].Steps):
-        msf = opcional(log, "ΣMsf do passo", lambda st=st: float(valor(st.Reached.SumMsf)),
-                       lambda st=st: float(valor(st.Info.SumMsf)))
-        u = opcional(log, "Utot do passo", lambda st=st: float(g_o.getsingleresult(st, utot, pt)))
-        if msf is not None and u is not None:
-            curva["msf"].append(msf)
-            curva["u_mm"].append(abs(u) * 1000)
+    passos = list(seg[-1].Steps)
+    # o Output só tem resultado nos passos guardados (MaxStepsStored); nos outros o PLAXIS responde
+    # "Invalid step or phase" e cada tentativa custa tempo. Para depois de 5 falhas seguidas (ou 60 s)
+    # e lê só o último passo (o do FS).
+    t0, falhas, lidos = time.time(), 0, set()
+
+    def ler(st):
+        try:
+            u = float(g_o.getsingleresult(st, utot, pt))
+        except Exception:  # noqa: BLE001
+            return False
+        msf = opcional(log, "ΣMsf do passo", lambda: float(valor(st.Reached.SumMsf)),
+                       lambda: float(valor(st.Info.SumMsf)))
+        if msf is None:
+            return False
+        curva["msf"].append(msf)
+        curva["u_mm"].append(abs(u) * 1000)
+        return True
+    for k, st in enumerate(passos):
+        if falhas >= 5 or time.time() - t0 > 60:
+            log.append(f"curva ΣMsf: {len(curva['msf'])} de {len(passos)} passos lidos; os demais não foram "
+                       "guardados pelo PLAXIS (leitura interrompida para não demorar)")
+            break
+        lidos.add(k)
+        falhas = 0 if ler(st) else falhas + 1
+    if passos and len(passos) - 1 not in lidos:
+        ler(passos[-1])
     return curva if curva["msf"] else None
 
 
