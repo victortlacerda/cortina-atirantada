@@ -52,19 +52,16 @@
 
 <section id="rodar" class="cartao largo">
   <h2>Calcular</h2>
-  <p class="modo-linha" id="modo-linha"></p>
-  <p class="so-otimizador">
-    <b>Só triagem</b>: dimensiona à mão todas as combinações, estima o deslocamento de cada uma (viga sobre apoio
-    elástico) e gera a memória, sem abrir o programa de cálculo (segundos a 1 minuto).<br>
-    <b id="rot-rodar">Rodar no programa</b>: faz a triagem e leva as melhores alternativas ao programa, que monta o
-    modelo, calcula, lê os resultados, corrige as reprovadas e gera a memória com FS e deslocamento de cada caso.
-  </p>
-  <p class="so-propria">
-    <b>Só cálculo manual</b>: calcula a sua cortina à mão (cargas, aço, viga sobre apoio elástico) e gera a memória,
-    sem abrir o programa.<br>
-    <b>Rodar no programa</b>: monta o modelo da sua cortina no programa, calcula, lê os resultados e gera a memória
-    com as verificações, os gráficos e os prints.
-  </p>
+  <p>Três formas de calcular:</p>
+  <ol class="modos">
+    <li><b>Só triagem (sem o programa)</b>: cálculo manual e viga sobre apoio elástico, em segundos, sem abrir o
+      programa. Vale para o modo da aba 2 aberta por último: <span id="modo-triagem"></span>.</li>
+    <li><b id="rot-propria">Rodar no programa a solução própria (sem otimizador)</b>: a cortina da aba "Solução
+      própria" vai para o programa, que monta o modelo, calcula, lê os resultados e gera a memória com as
+      verificações, os gráficos e os prints.</li>
+    <li><b id="rot-otim">Rodar no programa com otimizador</b>: a triagem estuda todas as combinações da aba
+      "Otimizador", as melhores vão para o programa, as reprovadas voltam corrigidas, e a memória traz a escolha.</li>
+  </ol>
   <div id="bloco-plaxis" class="so-plaxis">
     <label>Senha do servidor de scripts do PLAXIS (não fica salva):
       <input type="password" id="senha-plaxis" autocomplete="off"></label>
@@ -72,8 +69,9 @@
     <span class="dica">Depois de abrir, clique em Continue no aviso de licença do PLAXIS.</span>
   </div>
   <div class="botoes">
-    <button id="bt-triagem" class="sec">Só triagem (sem o programa)</button>
-    <button id="bt-rodar">Rodar no programa</button>
+    <button id="bt-triagem" class="sec">1. Só triagem (sem o programa)</button>
+    <button id="bt-propria">2. Rodar no programa: solução própria</button>
+    <button id="bt-rodar">3. Rodar no programa: com otimizador</button>
   </div>
   <div class="memoria-alts so-otimizador">
     <h3>Memória de alternativas específicas</h3>

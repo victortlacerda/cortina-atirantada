@@ -164,9 +164,12 @@ function mostrarAba(aba) {
   const txt = propria ? "Modo: solução própria (uma cortina montada por você, sem otimizador)"
     : "Modo: otimizador (estuda várias alternativas e escolhe)";
   $("#modo-atual").textContent = txt + ". Troque nas abas 2.";
-  $("#modo-linha").textContent = txt + ".";
-  $("#bt-triagem").textContent = propria ? "Só cálculo manual (sem o programa)" : "Só triagem (sem o programa)";
-  $("#bt-rodar").textContent = `Rodar no ${nome}` + (propria ? " (solução própria)" : " (otimizador)");
+  $("#modo-triagem").textContent = propria ? "agora, a solução própria" : "agora, todas as combinações do otimizador";
+  $("#bt-triagem").textContent = "1. Só triagem (sem o programa)" + (propria ? ": solução própria" : ": combinações do otimizador");
+  $("#bt-propria").textContent = `2. Rodar no ${nome}: solução própria (sem otimizador)`;
+  $("#bt-rodar").textContent = `3. Rodar no ${nome}: com otimizador`;
+  $("#rot-propria").textContent = `Rodar no ${nome} a solução própria (sem otimizador)`;
+  $("#rot-otim").textContent = `Rodar no ${nome} com otimizador`;
   if (aba === "propria") grupoAtivo = "propria";
   if (aba === "otimizador") grupoAtivo = "variar";
   agendar();
@@ -402,7 +405,7 @@ async function rodar(soTriagem, alternativas, separadas) {
   if (!r.ok) { alert("Não foi possível iniciar:\n- " + (r.erros || []).join("\n- ")); return; }
   $("#andamento").hidden = false; $("#resultado").hidden = true; $("#log").textContent = ""; nLog = 0; pidServidor = null;
   $("#p-aviso").className = "dica";
-  $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = true;
+  $("#bt-rodar").disabled = $("#bt-propria").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = true;
   clearInterval(poll);
   poll = setInterval(acompanhar, 1000);
 }
@@ -440,7 +443,7 @@ async function acompanhar() {
       $("#p-aviso").className = "erro";
       $("#p-aviso").textContent = "A janela do programa foi fechada (o cálculo parou). Abra o programa de novo e clique em Rodar: " +
         "ele retoma do caso onde parou. O registro completo fica em resultados/<projeto>/execucao.log.";
-      $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
+      $("#bt-rodar").disabled = $("#bt-propria").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     }
     return;
   }
@@ -450,7 +453,7 @@ async function acompanhar() {
     $("#p-aviso").className = "erro";
     $("#p-aviso").textContent = "O programa que estava calculando foi fechado e esta página agora fala com outro. " +
       "Clique em Rodar de novo: os casos já calculados não são refeitos. Registro em resultados/<projeto>/execucao.log.";
-    $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
+    $("#bt-rodar").disabled = $("#bt-propria").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     return;
   }
   nLog = r.n;
@@ -458,7 +461,7 @@ async function acompanhar() {
   painel(r);
   if (!r.rodando) {
     clearInterval(poll);
-    $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
+    $("#bt-rodar").disabled = $("#bt-propria").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     if (r.resumo) mostrarResultado(r.resumo);
     carregarCalculadas();
   }
@@ -502,7 +505,8 @@ function mostrarResultado(rs) {
   links.append(el("button", { class: "sec peq", onclick: () => api("/api/abrir_pasta", { pasta: rs.pasta }) }, "Abrir a pasta"));
   d.append(links);
   const esc = el("div", { class: "escolhas" });
-  const tit = { mais_economica: "Mais econômica", equilibrada: "Equilibrada", mais_conservadora: "Mais conservadora" };
+  const tit = rs.escolhas && rs.escolhas.solucao ? { solucao: "Solução própria" }
+    : { mais_economica: "Mais econômica", equilibrada: "Equilibrada", mais_conservadora: "Mais conservadora" };
   for (const k of Object.keys(tit)) {
     const e = rs.escolhas[k];
     esc.append(el("div", { class: "cartao" }, el("h3", {}, tit[k]), e ? el("div", {}, el("b", {}, e.id), el("div", {}, e.descricao))
@@ -555,8 +559,6 @@ async function iniciar() {
   const nome = PROG === "plaxis" ? "PLAXIS 2D" : "Slide";
   $("#titulo").textContent = `Cortina atirantada · ${nome}`;
   document.title = `Cortina atirantada · ${nome}`;
-  $("#bt-rodar").textContent = `Rodar no ${nome}`;
-  $("#rot-rodar").textContent = `Rodar no ${nome}`;
   $("#rodape-prog").textContent = `programa do ${nome}`;
   montarFormulario(ESQ.padrao);
   const sel = $("#lista-projetos");
@@ -588,7 +590,10 @@ async function iniciar() {
   document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => {
     mostrarAba(b.dataset.aba); window.scrollTo(0, 0); }));
   $("#bt-triagem").addEventListener("click", () => rodar(true));
-  $("#bt-rodar").addEventListener("click", () => rodar(false));
+  // os botões 2 e 3 fixam o modo antes de rodar (não depende da última aba aberta)
+  const comModo = (m) => () => { $("#f_modo").value = m; mostrarAba("calcular"); rodar(false); };
+  $("#bt-propria").addEventListener("click", comModo("solução própria"));
+  $("#bt-rodar").addEventListener("click", comModo("otimizador"));
   $("#bt-memoria-alts").addEventListener("click", () => {
     const marc = [...document.querySelectorAll("#lista-calculadas input:checked")].map((i) => i.value);
     const dig = $("#alts-memoria").value.split(/[,;\s]+/).filter(Boolean);
