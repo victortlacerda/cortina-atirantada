@@ -81,7 +81,7 @@ def secao_entradas(doc, p, programa):
             doc.tab(["Camada", "Tipo", "Espessura (m)", "γ (kN/m³)", "γsat (kN/m³)", "c' (kPa)", "φ' (°)", "E (MPa)",
                      "ν", "N_SPT"],
                     [[c["nome"], c["tipo"], br(c["espessura"]), br(c["gamma"], 1), br(c.get("gamma_sat") or c["gamma"], 1),
-                      br(c["c"], 1), br(c["phi"], 1), br(c["E"], 1) if c.get("E") else "pelo N", br(c.get("nu") or 0.3),
+                      br(c["c"], 1), br(c["phi"], 1), br(c["E"], 1) if c.get("E") else "pelo N", br(c.get("nu")),
                       br(c.get("NSPT") or 0, 0)] for c in p["camadas"]],
                     "A última camada continua até o fundo do modelo.")
             continue
@@ -468,6 +468,41 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
           f"{br(r['M_vao'], 1)}, trecho abaixo da última linha {br(r['M_inf'], 1)} kN·m/m → {br(r['M_est'], 1)} kN·m/m = "
           f"**{br(r['M_estaca'], 1)} kN·m por estaca**.")
     if w:
+        cams = (par.get("derivados") or {}).get("camadas") or []
+        doc.p("**Modelo (método do coeficiente de reação, viga sobre apoio elástico-plástico), passo a passo:**")
+        doc.lista([
+            f"Estaca = viga de Euler-Bernoulli do topo até a ponta (H + ficha = {br(r['H'] + r['D'], 2)} m), com "
+            f"EI = {br(par['EI_parede'], 0)} kN·m²/m (rigidez por metro de cortina, conta na seção 3), dividida em "
+            "elementos de 0,10 m.",
+            "Solo = molas horizontais por camada, com o coeficiente de reação de Schmitt (1995): "
+            "k_h = 2,1 · Eoed^(4/3) / EI^(1/3), com Eoed = E·(1−ν)/((1+ν)(1−2ν)) e E informado ou de Teixeira e "
+            "Godoy (1996), E = α·K·N_SPT (valores e contas na seção 3). Cada nó recebe k_h × comprimento de influência.",
+            "Molas atrás da cortina em toda a altura (topo até a ponta); na frente, só abaixo do fundo da escavação "
+            "(ficha).",
+            "Pressão inicial = repouso, σ_h0 = K0 · σ'_v, com K0 = 1 − sen φ' (Jáky, 1944). Atrás: p = σ_h0 − k_h·u; "
+            "na frente: p = σ_h0 + k_h·u.",
+            "Limites de Rankine com c': σ_a = Ka·σ'_v − 2c'√Ka ≤ p ≤ σ_p = Kp·σ'_v + 2c'√Kp. O nó que passa do "
+            "limite perde a mola e fica com a pressão limite; o cálculo é refeito até nenhum nó mudar de estado "
+            f"(aqui: {w['iteracoes']} iteração(ões)).",
+            "Água: a diferença entre a pressão atrás e a da frente entra como carga.",
+            "Tirantes = molas k = EA · cos²α / (L_livre · s), só com o trecho livre (o bulbo é o ponto fixo), e a "
+            "protensão entra como força P0 = F_protensão · cos α / s (tabela abaixo).",
+            "Situação final, em uma etapa: não reproduz a sequência construtiva. Serve para comparar alternativas e dar "
+            "a ordem de grandeza; o deslocamento de projeto é o do programa (PLAXIS)."])
+        if cams:
+            doc.tab(["Camada", "E (MPa)", "Eoed (MPa)", "K0", "k_h (kN/m³)"],
+                    [[c["nome"], br(c["E"] / 1000, 1), br(c["Eoed"] / 1000, 1), br(c["K0"], 3), br(c["kh"], 0)]
+                     for c in cams], "Molas do solo (Schmitt, 1995).")
+        a_ = math.radians(alt["alfa"])
+        rows_k = []
+        for li in r["linhas"]:
+            EA = li.get("EA") or li["n_cord"] * par["EA_cordoalha"]
+            k_ = EA * math.cos(a_) ** 2 / (li["L_livre"] * alt["s"])
+            rows_k.append([li["nome"], br(EA, 0), br(li["L_livre"], 1), br(alt["s"], 1), br(alt["alfa"], 0),
+                           f"{br(EA, 0)} · cos²{br(alt['alfa'], 0)}° / ({br(li['L_livre'], 1)} · {br(alt['s'], 1)}) = "
+                           f"{br(k_, 0)}", br(li["protensao"] * math.cos(a_) / alt["s"], 1)])
+        doc.tab(["Tirante", "EA (kN)", "L_livre (m)", "s (m)", "α (°)", "k = EA·cos²α/(L_livre·s) (kN/m/m)",
+                 "P0 (kN/m)"], rows_k, "Molas dos tirantes.")
         doc.p(f"Viga sobre apoio elástico: deslocamento máximo **{br(w['u_max_mm'], 1)} mm** a {br(w['z_u_max'])} m "
               f"(δ/H = {br(w['delta_H_pct'], 3)} %), no topo {br(w['u_topo_mm'], 1)} mm; momento máximo "
               f"{br(w['M_max_m'], 1)} kN·m/m = **{br(w['M_max_estaca'], 1)} kN·m por estaca**. "

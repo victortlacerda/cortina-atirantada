@@ -48,7 +48,9 @@ def n_spt(z, camada, atr):
     perfil = atr.get("NSPT_perfil")
     nmax = atr.get("N_max", 50)
     if not perfil:
-        return min(camada.get("NSPT") or 0.0, nmax)
+        if not camada.get("NSPT"):
+            raise ValueError(f"camada {camada.get('nome')}: sem N_SPT e sem sondagem para o q_s pelo N")
+        return min(camada["NSPT"], nmax)
     pts = sorted(perfil)
     if z <= pts[0][0]:
         return min(pts[0][1], nmax)

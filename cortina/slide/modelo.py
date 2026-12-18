@@ -118,8 +118,8 @@ def montar_caso(p, item, der, ident, pess=False):
     return {"id": ident, "descricao": item.get("descricao", ""), "H": H, "contorno": (xmin, ymin, xmax, 0.0),
             "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "tirantes": tir,
             "estaca": {"modelo": modelo, "topo": 0.0, "ponta": -(H + D), "x_eixo": p["D_estaca"] / 2, "largura": larg,
-                       "V": der["V_estaca"], "sp": p["s_estaca"], "c_concreto": p.get("slide_concreto_c", 5000.0),
-                       "phi_concreto": p.get("slide_concreto_phi", 45.0)},
+                       "V": der["V_estaca"], "sp": p["s_estaca"], "c_concreto": p["slide_concreto_c"],
+                       "phi_concreto": p["slide_concreto_phi"], "gamma_concreto": p["gamma_concreto"]},
             "prof_min": p["slide_prof_min"],
             "foco": {"p1": (1.5, -0.5), "p2": (max(1.5 * H, Lh * 0.8, 10.0), -0.5), "tangente": False}}
 
@@ -162,8 +162,8 @@ def materiais(caso):
                       "nome": c["nome"]} for c in caso["camadas"]}
     est = caso["estaca"]
     if est["modelo"].startswith("volume"):
-        m["CON"] = {"slot": len(caso["camadas"]) + 1, "c": est.get("c_concreto", 5000.0),
-                    "phi": est.get("phi_concreto", 45.0), "gamma": 25.0, "cor": "#808080", "nome": "Concreto (estaca)",
+        m["CON"] = {"slot": len(caso["camadas"]) + 1, "c": est["c_concreto"],
+                    "phi": est["phi_concreto"], "gamma": est["gamma_concreto"], "cor": "#808080", "nome": "Concreto (estaca)",
                     "infinito": "infinite" in est["modelo"]}
     return m
 

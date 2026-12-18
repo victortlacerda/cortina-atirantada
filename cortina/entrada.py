@@ -502,6 +502,8 @@ def normalizar(p):
             if c["tipo"] in ("num", "int"):
                 x = _num(v)
                 if x is None:
+                    if visivel(c, base) and c["prog"] in ("ambos", base.get("programa")):
+                        erros.append(f"{c['rot']}: campo vazio (informe um valor)")
                     x = float(c["padrao"])
                 if c["tipo"] == "int":
                     x = int(round(x))
@@ -527,13 +529,17 @@ def normalizar(p):
             except ValueError:
                 erros.append(f"camada {i}: {k} inválido")
                 d[k] = None
-        for k in ("gamma", "c", "phi"):
+        rot_k = {"gamma": "γ", "gamma_sat": "γ_sat (se for igual a γ, repita o valor)", "c": "c'", "phi": "φ'",
+                 "nu": "ν (Poisson)"}
+        obrig = ["gamma", "gamma_sat", "c", "phi", "nu"] + (["Rinter"] if base.get("programa") == "plaxis" else [])
+        for k in obrig:
             if d.get(k) is None:
-                erros.append(f"camada {i} ({d.get('nome') or 'sem nome'}): falta {k}")
+                erros.append(f"camada {i} ({d.get('nome') or 'sem nome'}): falta {rot_k.get(k, k)}")
         if d.get("espessura") is None or d["espessura"] <= 0:
             erros.append(f"camada {i}: espessura deve ser > 0")
         d["nome"] = d.get("nome") or f"Camada {i}"
-        d["tipo"] = d.get("tipo") if d.get("tipo") in TIPOS_SOLO else "silte"
+        if d.get("tipo") not in TIPOS_SOLO:
+            erros.append(f"camada {i} ({d['nome']}): escolha o tipo de solo (entra no E por Teixeira e Godoy)")
         cams.append(d)
     if not cams:
         erros.append("informe pelo menos uma camada de solo")
@@ -547,20 +553,23 @@ def normalizar(p):
         if z is not None and n is not None:
             son.append({"prof": z, "N": n})
     base["sondagem"] = sorted(son, key=lambda s: s["prof"])
-    # N_SPT vazio: sem sondagem, o N da camada é o que entra no E (Teixeira e Godoy) e no q_s (Ortigão, Falconi)
-    if not son:
-        usa_N = [m for m in (base.get("v_qs") or []) if m in ("ortigao", "falconi", "minimo")]
-        for i, d in enumerate(cams, 1):
-            if d.get("NSPT"):
-                continue
-            nome = d.get("nome") or f"camada {i}"
-            if not d.get("E"):
-                erros.append(f"camada {i} ({nome}): sem N_SPT e sem E. Informe o E (MPa) ou o N_SPT, ou preencha a "
-                             "sondagem (seção 4)")
-            if usa_N:
-                erros.append(f"camada {i} ({nome}): sem N_SPT, as correlações de q_s pelo N (Ortigão, Falconi e "
-                             "'menor dos três') não têm valor. Informe o N_SPT ou a sondagem, ou use na seção 11 "
-                             "Costa Nunes ou um q_s adotado (kPa)")
+    # N_SPT vazio: o N entra no E (Teixeira e Godoy) e no q_s (Ortigão, Falconi). Sem N na camada vale o da
+    # sondagem; sem nenhum dos dois, é erro (o programa não supõe valor).
+    usa_N = [m for m in (base.get("v_qs") or []) if m in ("ortigao", "falconi", "minimo")]
+    z = 0.0
+    for i, d in enumerate(cams, 1):
+        z_topo, z = z, z + (d.get("espessura") or 0.0)
+        if d.get("NSPT"):
+            continue
+        nome = d.get("nome") or f"camada {i}"
+        N_son = N_sondagem(d, z_topo, z, son) if son else None
+        if not d.get("E") and N_son is None:
+            erros.append(f"camada {i} ({nome}): sem N_SPT e sem E" + (" (e a sondagem não tem ponto dentro dela)"
+                         if son else "") + ". Informe o E (MPa) ou o N_SPT, ou preencha a sondagem (seção 4)")
+        if usa_N and not son:
+            erros.append(f"camada {i} ({nome}): sem N_SPT, as correlações de q_s pelo N (Ortigão, Falconi e "
+                         "'menor dos três') não têm valor. Informe o N_SPT ou a sondagem, ou use na seção 11 "
+                         "Costa Nunes ou um q_s adotado (kPa)")
     if not erros and base["q_x2"] <= base["q_x1"] and base["q"] > 0:
         erros.append("o fim da sobrecarga deve ficar depois do início")
     return base, erros
@@ -587,15 +596,27 @@ def br(x, n=2):
     return f"{x:,.{n}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def E_camada(cm):
-    """E (kPa) da camada e a explicação: informado ou Teixeira e Godoy (E = α · K · N)."""
+def N_sondagem(cm, z_topo, z_base, sondagem):
+    """N_SPT médio da sondagem dentro da camada (None se não há ponto da sondagem nela)."""
+    ns = [s["N"] for s in sondagem or [] if z_topo - 1e-9 <= s["prof"] <= z_base + 1e-9]
+    return sum(ns) / len(ns) if ns else None
+
+
+def E_camada(cm, N_son=None):
+    """E (kPa) da camada e a explicação: informado ou Teixeira e Godoy (E = α · K · N). Sem E e sem N (nem da camada
+    nem da sondagem) é erro: nenhum valor é suposto."""
     if cm.get("E"):
         return cm["E"] * 1000.0, f"informado pelo usuário: E = {br(cm['E'], 1)} MPa"
     a, K = TIPOS_SOLO[cm["tipo"]]
-    N = cm.get("NSPT") or 10.0
+    if cm.get("NSPT"):
+        N, orig = cm["NSPT"], "N_SPT da camada"
+    elif N_son is not None:
+        N, orig = N_son, "N_SPT médio da sondagem dentro da camada"
+    else:
+        raise ValueError(f"camada {cm.get('nome')}: sem E e sem N_SPT (nem na camada nem na sondagem)")
     E = a * K * N
     return E * 1000.0, (f"Teixeira e Godoy (1996), {cm['tipo']}: E = α · K · N = {a} · {br(K)} · {br(N, 0)} = "
-                        f"{br(E, 1)} MPa")
+                        f"{br(E, 1)} MPa ({orig})")
 
 
 def derivados(p):
@@ -687,8 +708,8 @@ def derivados(p):
     z = 0.0
     cam = []
     for i, cm in enumerate(p["camadas"]):
-        E, txt = E_camada(cm)
-        nu = cm.get("nu") or 0.3
+        E, txt = E_camada(cm, N_sondagem(cm, z, z + cm["espessura"], p.get("sondagem")))
+        nu = cm["nu"]
         Eoed = E * (1 - nu) / ((1 + nu) * (1 - 2 * nu))
         ka = math.tan(math.radians(45 - cm["phi"] / 2)) ** 2
         cam.append({"i": i, "nome": cm["nome"], "z_topo": z, "z_base": z + cm["espessura"], "E": E, "E_txt": txt,

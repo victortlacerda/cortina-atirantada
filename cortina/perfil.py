@@ -20,7 +20,7 @@ class Perfil:
         for i, cm in enumerate(p["camadas"]):
             d = dict(cm)
             d["i"] = i
-            d["gamma_sat"] = cm.get("gamma_sat") or cm["gamma"]
+            d["gamma_sat"] = cm["gamma_sat"]
             d["z_topo"], d["z_base"] = z, z + cm["espessura"]
             z += cm["espessura"]
             self.camadas.append(d)
