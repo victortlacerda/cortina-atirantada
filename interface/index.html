@@ -60,6 +60,20 @@
     <button id="bt-triagem" class="sec">Só triagem (sem o programa)</button>
     <button id="bt-rodar">Rodar no programa</button>
   </div>
+  <div class="memoria-alts">
+    <h3>Memória de alternativas específicas</h3>
+    <details id="drop-calculadas" class="drop">
+      <summary id="sum-calculadas">Alternativas já calculadas no programa (carregando...)</summary>
+      <div id="lista-calculadas"></div>
+    </details>
+    <button id="bt-atualizar-calc" class="sec peq">Atualizar a lista</button>
+    <label>Outras (digite o código, ex.: alt_3L_4b8a14; separe por vírgula):
+      <input id="alts-memoria" placeholder="alt_3L_4b8a14, alt_2L_c6f7e1" size="40"></label>
+    <button id="bt-memoria-alts" class="sec">Gerar memória das alternativas marcadas e digitadas</button>
+    <span class="dica">As já calculadas não rodam de novo. As digitadas que ainda não foram calculadas (códigos da
+      triagem.csv) rodam no programa antes, sem rodada de correção. A memória sai em
+      resultados/&lt;projeto&gt;/memoria_&lt;alternativas&gt;/; a memória completa não muda.</span>
+  </div>
   <div id="andamento" hidden>
     <div id="prog">
       <div class="linha"><b>Etapa</b><span id="etapa"></span></div>

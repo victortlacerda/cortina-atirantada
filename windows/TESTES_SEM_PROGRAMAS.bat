@@ -7,4 +7,5 @@ set PYTHONIOENCODING=utf-8
 %PY% testes\teste_plaxis_falso.py
 %PY% testes\teste_slide_falso.py
 %PY% testes\teste_barra_falso.py
+%PY% testes\teste_memoria_alternativas.py
 pause

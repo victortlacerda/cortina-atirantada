@@ -10,6 +10,7 @@ aqui. Pode ser interrompido: ao rodar de novo, o que já foi calculado é lido d
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -128,8 +129,11 @@ def _log_em_arquivo(log, arq):
     return f
 
 
-def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
-    """Roda o projeto inteiro. motor = None (ou so_triagem) faz só a parte manual. Devolve o resumo."""
+def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, alternativas=None,
+             separadas=False):
+    """Roda o projeto inteiro. motor = None (ou so_triagem) faz só a parte manual. Devolve o resumo.
+    alternativas = ['alt_...', ...]: NÃO roda o programa; usa o que já foi calculado (analisadas.json) e gera uma
+    memória só com o passo a passo dessas alternativas, em memoria_<ids>/ (a memória completa não é tocada)."""
     t0 = time.time()
     programa = motor.nome if motor else projeto.get("programa", "plaxis")
     p, erros = E.normalizar(projeto)
@@ -149,7 +153,11 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
             estado["eta_s"] = round(estado["restantes_max"] * estado["seg_caso"] + 90)
         if progresso:
             progresso(dict(estado, decorrido_s=round(time.time() - t0)))
-    arquivar_se_mudou(p, pasta, log)
+    if alternativas:
+        if not (pasta / "analisadas.json").exists() and motor:
+            log("Aviso: este projeto ainda não foi rodado no programa; a memória terá só o cálculo manual.")
+    else:
+        arquivar_se_mudou(p, pasta, log)
     (pasta / "casos").mkdir(parents=True, exist_ok=True)
     E.gravar(p, pasta / "projeto.json")
     adot, der = E.derivados(p)
@@ -194,16 +202,31 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                     x["descricao"] = A.descrever(x["alt"], r)
                     por_id[h["id_alt"]] = x
         motor.progresso = lambda txt: prog(detalhe=txt)
-        motor.abrir(p, log)
+        if alternativas:
+            # memória de alternativas pedidas: só calcula no programa as que ainda não foram calculadas
+            ids_ped = resolver_ids(alternativas, por_id, analisadas)
+            ja_calc = {h["id_alt"] for h in analisadas}
+            fila = [por_id[i] for i in ids_ped if i not in ja_calc]
+            n_rodadas = 1
+            if fila:
+                log(f"Ainda não calculadas no {motor.rotulo}: {', '.join(x['alt']['id'] for x in fila)}. "
+                    "Calculando só estas (sem rodada de correção).")
+        else:
+            n_rodadas = p["rodadas"]
+        abriu = False
+        if not alternativas or fila:
+            motor.abrir(p, log)
+            abriu = True
         tempos = []
         try:
-            n1 = max(p["n_software"], min(A.n_pareto(itens, p["delta_H_max_pct"]), p.get("pareto_max", 20)))
-            fila = A.selecionar(itens, n1, assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
-            if n1 > p["n_software"]:
-                log(f"Rodada 1 com {len(fila)} alternativa(s): a fronteira de Pareto tem mais pontos que "
-                    f"'Alternativas por rodada' ({p['n_software']}).")
+            if not alternativas:
+                n1 = max(p["n_software"], min(A.n_pareto(itens, p["delta_H_max_pct"]), p.get("pareto_max", 20)))
+                fila = A.selecionar(itens, n1, assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
+                if n1 > p["n_software"]:
+                    log(f"Rodada 1 com {len(fila)} alternativa(s): a fronteira de Pareto tem mais pontos que "
+                        f"'Alternativas por rodada' ({p['n_software']}).")
             vistos = set()
-            for rodada in range(1, p["rodadas"] + 1):
+            for rodada in range(1, n_rodadas + 1):
                 if not fila:
                     break
                 log(f"\n--- Rodada {rodada}: {len(fila)} alternativa(s)")
@@ -212,7 +235,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                     por_id[item["alt"]["id"]] = item
                     vistos.add(item["alt"]["id"])
                     log(f"[{k}/{len(fila)}] {item['alt']['id']}: {item['descricao']}")
-                    restam = (len(fila) - k + 1) + (p["rodadas"] - rodada) * p["n_software"]
+                    restam = (len(fila) - k + 1) + (n_rodadas - rodada) * p["n_software"]
                     prog(rodada=rodada, k=k, n=len(fila), alt=item["alt"]["id"], detalhe="", restantes_max=restam)
                     t_alt = time.time()
                     resultados = motor.rodar(item, p, der, pasta / "casos", log)
@@ -264,7 +287,8 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
                     fila += A.selecionar(itens, p["n_software"] - len(fila), ja=ja | {x["alt"]["id"] for x in fila},
                                          assinatura=motor.assinatura, crit_delta=p["delta_H_max_pct"])
         finally:
-            motor.fechar()
+            if abriu:
+                motor.fechar()
     # ranking: no programa (principal) ou, sem programa, pela triagem com a viga
     if analisadas:
         linhas = [{"id_alt": h["id_alt"], "custo": h["custo"], "aprovado": h["v"]["aprovado"],
@@ -307,6 +331,32 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
         cand = sorted((l for l in linhas if l["id_alt"] in por_id), key=lambda l: -(l.get("margem_min") or 0))
         if cand:
             esc_mem["melhor_reprovada"] = cand[0]["id_alt"]
+    if alternativas:      # memória só das alternativas pedidas (as do ranking ficam no quadro de decisão)
+        ids = resolver_ids(alternativas, por_id, analisadas)
+        base = {k: v for k, v in esc_mem.items() if not k.startswith("familia:")}
+        grupos = [[i] for i in ids] if separadas and len(ids) > 1 else [ids]
+        log(f"Memória das alternativas: {', '.join(ids)} ("
+            + ("uma memória para cada" if len(grupos) > 1 else "juntas numa memória") + ")")
+        arqs_todos = []
+        for g in grupos:
+            esc_g = dict(base, **{"escolhida:" + i: i for i in g})
+            nome_mem = "memoria_" + re.sub(r"[^\w\-]+", "_", "_".join(g), flags=re.ASCII)[:80]
+            etapa(f"4. Croquis e gráficos ({', '.join(g)})")
+            figs = desenhar(p, {k: v for k, v in esc_g.items() if k.startswith("escolhida:")}, por_id, analisadas,
+                            pasta, log)
+            etapa(f"5. Memória de cálculo ({', '.join(g)})")
+            a = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_g, por_id, figs, motor, pasta,
+                          so_triagem or not motor, log, extras=extras, linhas_rank=linhas, familias=familias,
+                          nome_memoria=nome_mem)
+            log(f"Memória de {', '.join(g)}: {a.get('html')}")
+            arqs_todos.append(a)
+        arqs = arqs_todos[0] if len(arqs_todos) == 1 else {
+            f"{k} ({os.path.basename(os.path.dirname(str(v)))})": v for a in arqs_todos for k, v in a.items()
+            if k != "triagem"}
+        log(f"\nPronto em {time.time() - t0:.0f} s.")
+        resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
+        resumo["alternativas"] = ids
+        return resumo
     etapa("4. Croquis e gráficos")
     figs = desenhar(p, esc_mem, por_id, analisadas, pasta, log)
     etapa("5. Memória de cálculo")
@@ -316,6 +366,63 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None):
     gravar_json(pasta / "resumo.json", resumo)
     log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")
     return resumo
+
+
+def alternativas_calculadas(p, programa):
+    """Alternativas já calculadas no programa para este projeto (para a lista da tela), organizadas:
+    escolhas do ranking, aprovadas por custo e reprovadas por margem."""
+    pasta = pasta_projeto(p, programa)
+    hist = ler_json(pasta / "analisadas.json", [])
+    resumo = ler_json(pasta / "resumo.json", {}) or {}
+    desc = {a["id_alt"]: a.get("descricao", "") for a in resumo.get("analisadas") or []}
+    papel = {}
+    nomes = {"mais_economica": "mais econômica", "equilibrada": "equilibrada", "mais_conservadora": "mais conservadora"}
+    for k, e in (resumo.get("escolhas") or {}).items():
+        if k in nomes:
+            papel.setdefault(e["id"], nomes[k])
+    alts = {}
+    for h in hist:
+        a = alts.setdefault(h["id_alt"], {"id": h["id_alt"], "custo": h.get("custo"), "aprovada": True, "FS": None,
+                                          "margem": None, "motivos": [], "variantes": [], "rodada": h.get("rodada"),
+                                          "descricao": desc.get(h["id_alt"], ""), "papel": papel.get(h["id_alt"], "")})
+        v = h.get("v") or {}
+        a["variantes"].append(h.get("variante") or "")
+        if h.get("principal", True):
+            a["aprovada"] = a["aprovada"] and bool(v.get("aprovado"))
+            a["motivos"] += [m for m in v.get("motivos") or [] if m not in a["motivos"]]
+            if v.get("FS") is not None:
+                a["FS"] = v["FS"] if a["FS"] is None else min(a["FS"], v["FS"])
+            if v.get("margem_min") is not None:
+                a["margem"] = v["margem_min"] if a["margem"] is None else min(a["margem"], v["margem_min"])
+    lista = list(alts.values())
+    ordem = {"mais econômica": 0, "equilibrada": 1, "mais conservadora": 2}
+    lista.sort(key=lambda a: (ordem.get(a["papel"], 3), not a["aprovada"],
+                              a["custo"] or 0 if a["aprovada"] else -(a["margem"] or 0)))
+    return {"pasta": str(pasta), "alternativas": lista}
+
+
+def resolver_ids(pedidos, por_id, analisadas):
+    """'alt_3L_4b8a14', 'alt_3L_4b8a14_MC' ou 'alt_3L_4b8a14_pess' → id da alternativa (id_alt)."""
+    casos = {h["id"]: h["id_alt"] for h in analisadas}
+    saida, faltam = [], []
+    for t in pedidos:
+        t = str(t).strip()
+        if not t:
+            continue
+        i = t if t in por_id else casos.get(t)
+        if i is None:
+            cand = [k for k in por_id if t.startswith(k + "_")] + [k for k in por_id if k.startswith(t)]
+            i = cand[0] if len(set(cand)) == 1 else None
+        if i is None:
+            faltam.append(t)
+        elif i not in saida:
+            saida.append(i)
+    if faltam:
+        raise ValueError("Não achei estas alternativas no projeto: " + ", ".join(faltam)
+                         + ". Use o código da tabela de resultados (ex.: alt_3L_4b8a14).")
+    if not saida:
+        raise ValueError("Informe pelo menos uma alternativa (ex.: alt_3L_4b8a14).")
+    return saida
 
 
 def desenhar(p, esc, por_id, analisadas, pasta, log):

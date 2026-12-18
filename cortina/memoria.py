@@ -561,7 +561,7 @@ def quadro_decisao(doc, num, esc, extras, familias, linhas_rank, por_id, analisa
 
 
 def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs, motor, pasta, so_triagem, log=print,
-          extras=None, linhas_rank=None, familias=None):
+          extras=None, linhas_rank=None, familias=None, nome_memoria="memoria"):
     programa = motor.nome if motor else p.get("programa", "")
     rot = motor.rotulo if motor else "programa"
     meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
@@ -636,6 +636,14 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     mostradas = {}
     ordem = ["mais_economica", "equilibrada", "mais_conservadora", "melhor_reprovada"] + \
         [k for k in esc if k.startswith("familia:")]
+    pedidas = [k for k in esc if k.startswith("escolhida:")]
+    if pedidas:      # memória de alternativas escolhidas pelo usuário: só o passo a passo delas
+        ordem = pedidas
+        doc.p("Esta memória traz o passo a passo das alternativas pedidas pelo usuário: "
+              + ", ".join(esc[k] for k in pedidas) + ". Os resultados do programa são os já calculados antes (as que ainda não tinham sido calculadas rodaram agora).")
+        for k in pedidas:
+            papel = [NOMES_ESC[c] for c in ("mais_economica", "equilibrada", "mais_conservadora") if esc.get(c) == esc[k]]
+            NOMES_ESC[k] = "Alternativa pedida" + (f" ({papel[0].lower()})" if papel else "")
     for chave in ordem:
         if chave not in esc or esc[chave] not in por_id:
             continue
@@ -668,7 +676,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     doc.p("Correlações citadas por outra fonte: Costa Nunes (1987), q_s = c' + σ'_r · tan φ', apud HACHICH et al. "
           "(1998); Falconi (2005), q_s = 10 · N_SPT, correlação da prática de projeto de tirantes no Brasil. As "
           "publicações originais não foram conferidas pelo programa.")
-    pm = pasta / "memoria"
+    pm = pasta / nome_memoria
     pm.mkdir(parents=True, exist_ok=True)
     html = DOC.para_html(doc, pm / "memoria_de_calculo.html")
     arqs = {"html": html, "triagem": pasta / "triagem.csv"}

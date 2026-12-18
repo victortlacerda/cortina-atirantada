@@ -36,14 +36,14 @@ class Trabalho:
         self.log, self.etapa, self.resumo, self.erro, self.inicio = [], "", None, None, None
         self.prog = {}
 
-    def iniciar(self, projeto, programa, so_triagem):
+    def iniciar(self, projeto, programa, so_triagem, alternativas=None, separadas=False):
         with self.lock:
             if self.rodando:
                 return False
             self.rodando, self.log, self.etapa, self.resumo, self.erro = True, [], "iniciando", None, None
             self.prog = {}
             self.inicio = time.time()
-        threading.Thread(target=self._rodar, args=(projeto, programa, so_triagem), daemon=True).start()
+        threading.Thread(target=self._rodar, args=(projeto, programa, so_triagem, alternativas, separadas), daemon=True).start()
         return True
 
     def _log(self, *a):
@@ -51,7 +51,7 @@ class Trabalho:
         with self.lock:
             self.log.extend(txt.split("\n"))
 
-    def _rodar(self, projeto, programa, so_triagem):
+    def _rodar(self, projeto, programa, so_triagem, alternativas=None, separadas=False):
         try:
             motor = None
             if not so_triagem:
@@ -63,7 +63,8 @@ class Trabalho:
                     motor = MotorSlide()
             projeto["programa"] = programa
             self.resumo = F.executar(projeto, motor, log=self._log, so_triagem=so_triagem,
-                                     progresso=self._progresso)
+                                     progresso=self._progresso, alternativas=alternativas,
+                                     separadas=separadas)
             self.etapa = "concluído"
         except Exception as e:  # noqa: BLE001
             self.erro = f"{type(e).__name__}: {e}"
@@ -163,6 +164,9 @@ def criar_handler(programa, trabalho):
                 d = self._corpo()
             except ValueError:
                 return self._json({"erro": "JSON inválido"}, 400)
+            if u.path == "/api/calculadas":
+                p, _ = E.normalizar(dict(d, programa=programa))
+                return self._json(F.alternativas_calculadas(p, programa))
             if u.path == "/api/derivados":
                 p, erros = E.normalizar(dict(d, programa=programa))
                 if erros:
@@ -181,7 +185,8 @@ def criar_handler(programa, trabalho):
                 p, erros = E.normalizar(dict(proj, programa=programa))
                 if erros:
                     return self._json({"ok": False, "erros": erros})
-                ok = trabalho.iniciar(proj, programa, bool(d.get("so_triagem")))
+                alts = [a for a in re.split(r"[,;\s]+", str(d.get("alternativas") or "")) if a] or None
+                ok = trabalho.iniciar(proj, programa, bool(d.get("so_triagem")), alts, bool(d.get("separadas")))
                 return self._json({"ok": ok, "erros": [] if ok else ["já existe um cálculo rodando"]})
             if u.path == "/api/abrir_plaxis":
                 exe, porta, senha = d.get("exe"), d.get("porta", 10000), d.get("senha")

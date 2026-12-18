@@ -343,14 +343,14 @@ function frenteSVG(p, ex) {
 }
 
 // ------------------------------------------------------------------ execução
-async function rodar(soTriagem) {
+async function rodar(soTriagem, alternativas, separadas) {
   const proj = coletar();
   if (PROG === "plaxis") proj.plaxis_senha = $("#senha-plaxis").value;
-  const r = await api("/api/rodar", { projeto: proj, so_triagem: soTriagem });
+  const r = await api("/api/rodar", { projeto: proj, so_triagem: soTriagem, alternativas: alternativas || "", separadas: !!separadas });
   if (!r.ok) { alert("Não foi possível iniciar:\n- " + (r.erros || []).join("\n- ")); return; }
   $("#andamento").hidden = false; $("#resultado").hidden = true; $("#log").textContent = ""; nLog = 0; pidServidor = null;
   $("#p-aviso").className = "dica";
-  $("#bt-rodar").disabled = $("#bt-triagem").disabled = true;
+  $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = true;
   clearInterval(poll);
   poll = setInterval(acompanhar, 1000);
 }
@@ -388,7 +388,7 @@ async function acompanhar() {
       $("#p-aviso").className = "erro";
       $("#p-aviso").textContent = "A janela do programa foi fechada (o cálculo parou). Abra o programa de novo e clique em Rodar: " +
         "ele retoma do caso onde parou. O registro completo fica em resultados/<projeto>/execucao.log.";
-      $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;
+      $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     }
     return;
   }
@@ -398,7 +398,7 @@ async function acompanhar() {
     $("#p-aviso").className = "erro";
     $("#p-aviso").textContent = "O programa que estava calculando foi fechado e esta página agora fala com outro. " +
       "Clique em Rodar de novo: os casos já calculados não são refeitos. Registro em resultados/<projeto>/execucao.log.";
-    $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;
+    $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     return;
   }
   nLog = r.n;
@@ -406,8 +406,34 @@ async function acompanhar() {
   painel(r);
   if (!r.rodando) {
     clearInterval(poll);
-    $("#bt-rodar").disabled = $("#bt-triagem").disabled = false;
+    $("#bt-rodar").disabled = $("#bt-triagem").disabled = $("#bt-memoria-alts").disabled = false;
     if (r.resumo) mostrarResultado(r.resumo);
+    carregarCalculadas();
+  }
+}
+
+async function carregarCalculadas() {
+  const lista = $("#lista-calculadas"); if (!lista) return;
+  let r;
+  try { r = await api("/api/calculadas", coletar()); } catch (e) { return; }
+  const alts = r.alternativas || [];
+  const marcadas = new Set([...lista.querySelectorAll("input:checked")].map((i) => i.value));
+  lista.innerHTML = "";
+  $("#sum-calculadas").textContent = alts.length
+    ? `Alternativas já calculadas no programa (${alts.length}): clique para marcar`
+    : "Nenhuma alternativa calculada no programa ainda para este projeto (nome do projeto e programa)";
+  const grupos = [["Escolhas do ranking", (a) => a.papel], ["Aprovadas (da mais barata para a mais cara)", (a) => !a.papel && a.aprovada],
+                  ["Reprovadas (da maior margem para a menor)", (a) => !a.papel && !a.aprovada]];
+  for (const [tit, f] of grupos) {
+    const gs = alts.filter(f); if (!gs.length) continue;
+    lista.append(el("div", { class: "grupo-tit" }, tit));
+    for (const a of gs) {
+      const cb = el("input", { type: "checkbox", value: a.id }); cb.checked = marcadas.has(a.id);
+      const info = [a.papel ? a.papel.toUpperCase() : "", a.custo ? `R$ ${br(a.custo, 0)}/m` : "", a.FS ? `FS ${br(a.FS, 3)}` : "",
+        a.aprovada ? "aprovada" : "reprovada: " + a.motivos.join(", ")].filter(Boolean).join(" · ");
+      lista.append(el("label", { class: "item-calc" }, cb, el("span", {}, el("b", {}, a.id), " ", el("span", { class: "dica" }, info)),
+        a.descricao ? el("div", { class: "dica desc" }, a.descricao) : ""));
+    }
   }
 }
 
@@ -418,7 +444,8 @@ function mostrarResultado(rs) {
     `${rs.analisadas.length} caso(s) na tabela abaixo. Tempo: ${rs.segundos} s.`));
   const links = el("p", { class: "links" });
   const nomes = { html: "Memória (HTML)", pdf: "Memória (PDF)", docx: "Memória (Word)", triagem: "Triagem (CSV)" };
-  for (const [k, v] of Object.entries(rs.arquivos || {})) links.append(el("a", { href: "/" + v, target: "_blank" }, nomes[k] || k));
+  for (const [k, v] of Object.entries(rs.arquivos || {})) links.append(el("a", { href: "/" + v, target: "_blank" },
+    (nomes[k.split(" ")[0]] || k.split(" ")[0]) + (k.includes(" (memoria_") ? " " + k.split(" (memoria_")[1].replace(")", "") : "")));
   links.append(el("button", { class: "sec peq", onclick: () => api("/api/abrir_pasta", { pasta: rs.pasta }) }, "Abrir a pasta"));
   d.append(links);
   const esc = el("div", { class: "escolhas" });
@@ -433,7 +460,14 @@ function mostrarResultado(rs) {
   t.append(el("tr", {}, ...["Caso", "Variante", "Custo (R$/m)", "FS", "δ máx (mm)", "δ/H (%)", "δ calculado por", "M (kN·m/estaca)", "Situação", "Descrição"].map((x) => el("th", {}, x))));
   for (const a of rs.analisadas) {
     const sit = a.aprovado === null ? "triagem" : a.aprovado ? "aprovada" : "reprovada: " + a.motivos.join(", ");
-    t.append(el("tr", {}, el("td", {}, a.id), el("td", {}, a.variante || ""), el("td", {}, br(a.custo, 0)), el("td", {}, br(a.FS, 3)),
+    const cod = el("a", { href: "#", title: "acrescentar à memória de alternativas específicas", onclick: (e) => {
+      e.preventDefault(); const inp = $("#alts-memoria");
+      const atual = inp.value.split(/[,;\s]+/).filter(Boolean);
+      const cb = document.querySelector(`#lista-calculadas input[value="${a.id_alt}"]`);
+      if (cb) { cb.checked = true; $("#drop-calculadas").open = true; }
+      else if (!atual.includes(a.id_alt)) inp.value = [...atual, a.id_alt].join(", ");
+      inp.scrollIntoView({ block: "center" }); } }, a.id);
+    t.append(el("tr", {}, el("td", {}, cod), el("td", {}, a.variante || ""), el("td", {}, br(a.custo, 0)), el("td", {}, br(a.FS, 3)),
       el("td", {}, br(a.u_max_mm, 1)), el("td", {}, br(a.delta_H_pct, 3)), el("td", {}, a.delta_fonte),
       el("td", {}, br(a.M_max, 0)), el("td", { class: a.aprovado ? "ok" : a.aprovado === false ? "nok" : "" }, sit),
       el("td", {}, a.descricao)));
@@ -459,7 +493,7 @@ async function iniciar() {
     if (!sel.value) return;
     const p = await api("/api/carregar?nome=" + encodeURIComponent(sel.value));
     if (p.erro) { alert(p.erro); return; }
-    montarFormulario({ ...ESQ.padrao, ...p }); agendar();
+    montarFormulario({ ...ESQ.padrao, ...p }); agendar(); carregarCalculadas();
   });
   $("#bt-arquivo").addEventListener("click", () => $("#arq-projeto").click());
   $("#arq-projeto").addEventListener("change", async (ev) => {
@@ -469,7 +503,7 @@ async function iniciar() {
       const p = JSON.parse(await f.text());
       if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("o arquivo não é um projeto");
       delete p.plaxis_senha;
-      montarFormulario({ ...ESQ.padrao, ...p }); agendar();
+      montarFormulario({ ...ESQ.padrao, ...p }); agendar(); carregarCalculadas();
       sel.value = "";
       alert(`Projeto "${p.nome || f.name}" carregado de ${f.name}. Para ele aparecer na lista, clique em Salvar projeto.`);
     } catch (e) { alert("Não consegui ler " + f.name + ": " + e.message); }
@@ -481,6 +515,22 @@ async function iniciar() {
   });
   $("#bt-triagem").addEventListener("click", () => rodar(true));
   $("#bt-rodar").addEventListener("click", () => rodar(false));
+  $("#bt-memoria-alts").addEventListener("click", () => {
+    const marc = [...document.querySelectorAll("#lista-calculadas input:checked")].map((i) => i.value);
+    const dig = $("#alts-memoria").value.split(/[,;\s]+/).filter(Boolean);
+    const todas = [...new Set([...marc, ...dig])];
+    if (!todas.length) { alert("Marque na lista ou digite o código de pelo menos uma alternativa (ex.: alt_3L_4b8a14)."); return; }
+    let separadas = false;
+    if (todas.length > 1) {
+      const r = prompt(`Você escolheu ${todas.length} alternativas:\n${todas.join(", ")}\n\n` +
+        "Digite 1 para TODAS JUNTAS numa memória só, ou 2 para UMA MEMÓRIA (arquivo) PARA CADA alternativa.", "1");
+      if (r === null) return;
+      separadas = r.trim() === "2";
+    }
+    rodar(false, todas.join(", "), separadas);
+  });
+  $("#bt-atualizar-calc").addEventListener("click", (e) => { e.preventDefault(); carregarCalculadas(); });
+  carregarCalculadas();
   $("#bt-abrir-plaxis").addEventListener("click", async () => {
     const r = await api("/api/abrir_plaxis", { exe: $("#f_plaxis_exe").value, porta: $("#f_plaxis_porta").value,
       senha: $("#senha-plaxis").value });
