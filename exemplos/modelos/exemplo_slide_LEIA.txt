@@ -1,5 +1,5 @@
-Modelo do Slide gerado pelo app para o exemplo genérico (exemplos/exemplo_generico.json), alternativa alt_1L_5245fc (aprovada, FS = 1.76):
-com viga (1.ª linha abaixo, em longarina), 1 linha(s), s = 3,0 m, α = 15°, q_s: menor entre Ortigão, Falconi e Costa Nunes, ficha 3,0 m | T1 z=2,5 4φ Ll=8,0 Lb=11,0
+Modelo do Slide gerado pelo app para o exemplo genérico (exemplos/exemplo_generico.json), alternativa alt_2L_9b69b3 (aprovada, FS = 2.11):
+com viga (1.ª linha abaixo, em longarina), barra, 2 linha(s), s = 3,0 m, α = 20°, q_s: 100 kPa (adotado), ficha 4,0 m | T1 z=1,5 barra ø26,5mm Ll=11,0 Lb=11,5; T2 z=5,0 barra ø26,5mm Ll=10,5 Lb=11,5
 
 exemplo_slide_circular.slim: busca de superfície circular.
 exemplo_slide_nao_circular.slim: busca de superfície não circular.
