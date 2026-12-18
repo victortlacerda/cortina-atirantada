@@ -19,8 +19,9 @@ import math
 import numpy as np
 
 
-def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
-    """kh_camadas: lista de k_h (kN/m³) por camada (entrada.derivados()['camadas'][i]['kh'])."""
+def calcular(perfil, r, alt, par, kh_camadas, dz=0.1, detalhe=False):
+    """kh_camadas: lista de k_h (kN/m³) por camada (entrada.derivados()['camadas'][i]['kh']).
+    detalhe=True devolve também as pressões em cada nó (para os gráficos de empuxo)."""
     H, D = r["H"], r["D"]
     L = H + D
     n_el = max(int(round(L / dz)), 10)
@@ -142,4 +143,20 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1):
             "forcas_tirantes": forcas, "convergiu": convergiu,
             "k_viga": round(k_topo, 1), "reacao_viga_kN_m": round(k_topo * float(u[0]), 2), "iteracoes": it + 1,
             "passivo_esgotado_ate": max(sob_passivo) if sob_passivo else None,
-            "recalque_estimado_mm": round(float(abs(u[i_max])) * 1000, 1)}
+            **({"pressoes": _pressoes(zs, frente, est_r, est_e, pr, pe, s0r, sar, spr, s0e, sae, spe, agua)}
+               if detalhe else {})}
+
+
+def _pressoes(zs, frente, est_r, est_e, pr, pe, s0r, sar, spr, s0e, sae, spe, agua):
+    """Pressões horizontais efetivas (kPa) em cada nó na situação final: mobilizada atrás e na frente (com o estado
+    de cada mola), repouso, ativo e passivo de Rankine dos dois lados, e água líquida (atrás − frente)."""
+    atras = np.where(est_r == 0, pr, np.where(est_r < 0, sar, spr))
+    fr = np.where(est_e == 0, pe, np.where(est_e < 0, sae, spe))
+    fr = np.where(frente, fr, np.nan)
+
+    def L(x):
+        return [None if not np.isfinite(v) else round(float(v), 2) for v in x]
+    return {"z": L(zs), "atras": L(atras), "frente": L(fr), "repouso_atras": L(s0r), "ativo_atras": L(sar),
+            "passivo_atras": L(spr), "repouso_frente": L(np.where(frente, s0e, np.nan)),
+            "passivo_frente": L(np.where(frente, spe, np.nan)), "ativo_frente": L(np.where(frente, sae, np.nan)),
+            "agua": L(agua), "estado_atras": [int(x) for x in est_r], "estado_frente": [int(x) for x in est_e]}

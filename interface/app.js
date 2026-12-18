@@ -481,6 +481,25 @@ function mostrarResultado(rs) {
       el("td", {}, a.descricao)));
   }
   d.append(t);
+  mostrarGraficos(d, rs.graficos || []);
+}
+
+// gráficos de esforços, empuxos, tirantes, deslocamento e FS × parâmetro (os mesmos da memória)
+function mostrarGraficos(d, graficos) {
+  if (!graficos.length) return;
+  d.append(el("h2", {}, "Gráficos"));
+  const grupos = {};
+  for (const g of graficos) (grupos[g.grupo] = grupos[g.grupo] || []).push(g);
+  for (const [grupo, lst] of Object.entries(grupos)) {
+    const det = el("details", { class: "graficos" }, el("summary", {}, `${grupo} (${lst.length})`));
+    for (const g of lst) {
+      const url = "/" + g.arquivo + "?t=" + Date.now();
+      det.append(el("figure", {}, el("a", { href: url, target: "_blank" }, el("img", { src: url, alt: g.legenda, loading: "lazy" })),
+        el("figcaption", {}, g.legenda)));
+    }
+    d.append(det);
+  }
+  d.querySelector("details.graficos").open = true;
 }
 
 // ------------------------------------------------------------------ início

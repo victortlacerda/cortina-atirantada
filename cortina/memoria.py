@@ -263,7 +263,7 @@ def secao_tensoes(doc, perfil, p):
            + f" = {L(pap, 2)}\\ \\text{{kPa}}")
 
 
-def tabela_analisadas(doc, analisadas, por_id, p, motor):
+def tabela_analisadas(doc, analisadas, por_id, p, motor, figs=None):
     doc.h(1, f"6. Alternativas calculadas no {motor.rotulo if motor else 'programa'}: fator de segurança e deslocamento")
     if not analisadas:
         doc.p("Nenhuma alternativa foi levada ao programa (só triagem). O deslocamento abaixo é a estimativa da viga sobre "
@@ -278,6 +278,8 @@ def tabela_analisadas(doc, analisadas, por_id, p, motor):
                      br(v["u_max_mm"], 1), br(v["delta_H_pct"], 3), (motor.rotulo if motor else "programa") if v["delta_fonte"] == "programa" else "viga",
                      br(v["M_max"], 0), "aprovada" if v["aprovado"] else "reprovada: " + ", ".join(v["motivos"])])
     doc.tab(["Caso", "Variante", "Custo (R$/m)", "FS", "δ máx (mm)", "δ/H (%)", "δ por", "M (kN·m/estaca)", "Situação"], rows)
+    for arq, leg, fonte in (figs or {}).get("|fs_param") or []:
+        doc.img(arq, leg, fonte)
     doc.h(2, "Descrição das alternativas")
     vistos = []
     for h in analisadas:
@@ -347,7 +349,7 @@ def capturar_telas_slide(d, p, log=print):
     arq_res.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
 
 
-def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=None, programa="", log=print):
+def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=None, programa="", log=print, graf=None):
     alt, r = item["alt"], item["manual"]
     w = item.get("viga") or {}
     doc.h(1, f"{num}. {titulo}: {alt['id']}")
@@ -551,7 +553,13 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
     doc.tab(["Item", "Quantidade", "Unidade", "Preço (R$)", "Subtotal (R$/m)"],
             [[c[0], br(c[1], 2), c[2], br(c[3], 2), br(c[4], 2)] for c in comp] +
             [["**Total**", "", "", "", f"**{br(sum(c[4] for c in comp), 2)}**"]])
-    doc.h(2, f"{num}.10 Croquis")
+    doc.h(2, f"{num}.10 Gráficos de esforços, empuxos, forças nos tirantes e deslocamentos")
+    if graf:
+        for arq, leg, fonte in graf:
+            doc.img(arq, leg, fonte)
+    else:
+        doc.p("Gráficos não gerados (veja o registro da execução).")
+    doc.h(2, f"{num}.11 Croquis")
     for arq, leg in figs or []:
         doc.img(arq, leg, "elaborada pelo programa (croqui em escala)")
 
@@ -641,6 +649,8 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
             [[x["alt"]["id"], br(x["manual"]["custo"]["total"], 0), br(x["manual"]["robustez"], 2),
               br((x.get("viga") or {}).get("u_max_mm"), 1), br((x.get("viga") or {}).get("delta_H_pct"), 3),
               x["descricao"]] for x in front[:25]])
+    for arq, leg, fonte in (figs or {}).get("|triagem_param") or []:
+        doc.img(arq, leg, fonte)
     def familia(x):
         if not x["alt"].get("viga_topo"):
             return "sem viga"
@@ -660,7 +670,7 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                     rows.append([f, n, len(xs), br(b["manual"]["custo"]["total"], 0),
                                  br((b.get("viga") or {}).get("u_max_mm"), 1), b["alt"]["id"]])
         doc.tab(["Topo", "Linhas", "Alternativas", "Menor custo (R$/m)", "δ viga (mm)", "Mais barata"], rows)
-    tabela_analisadas(doc, analisadas, por_id, p, motor)
+    tabela_analisadas(doc, analisadas, por_id, p, motor, figs)
     num = 7
     principais = {k: v for k, v in esc.items() if not k.startswith("familia:")}
     if principais and "melhor_reprovada" not in principais:
@@ -702,7 +712,8 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
         mostradas[esc[chave]] = num
         item = por_id[esc[chave]]
         res_prog = [h for h in analisadas if h["id_alt"] == esc[chave]]
-        passo_a_passo(doc, num, NOMES_ESC[chave], item, p, par, perfil, res_prog, figs.get(chave), pasta, programa, log)
+        passo_a_passo(doc, num, NOMES_ESC[chave], item, p, par, perfil, res_prog, figs.get(chave), pasta, programa, log,
+                      graf=figs.get(chave + "|graf"))
         num += 1
     doc.h(1, f"{num}. Limitações")
     doc.lista(["Os parâmetros do solo e os preços são do usuário; a memória mostra de onde saiu cada número adotado.",

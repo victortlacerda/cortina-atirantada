@@ -103,3 +103,9 @@ details.drop summary { padding: 6px 10px; cursor: pointer; }
 .ex-lista { margin: 4px 0; padding-left: 18px; line-height: 1.8; }
 .ex-lista .dica { margin-left: 6px; }
 body.plaxis .ex-slide, body.slide .ex-plaxis { display: none; }
+
+.graficos { margin: 8px 0; border: 1px solid var(--borda); border-radius: 8px; padding: 6px 12px; background: #fff; }
+.graficos summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.graficos figure { margin: 12px 0; }
+.graficos img { max-width: 100%; border: 1px solid var(--borda); }
+.graficos figcaption { font-size: 0.85em; color: #444; margin-top: 4px; }

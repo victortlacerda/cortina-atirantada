@@ -356,7 +356,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
             nome_mem = "memoria_" + re.sub(r"[^\w\-]+", "_", "_".join(g), flags=re.ASCII)[:80]
             etapa(f"4. Croquis e gráficos ({', '.join(g)})")
             figs = desenhar(p, {k: v for k, v in esc_g.items() if k.startswith("escolhida:")}, por_id, analisadas,
-                            pasta, log)
+                            pasta, log, perfil, par, itens, motor)
             etapa(f"5. Memória de cálculo ({', '.join(g)})")
             a = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_g, por_id, figs, motor, pasta,
                           so_triagem or not motor, log, extras=extras, linhas_rank=linhas, familias=familias,
@@ -369,13 +369,15 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
         log(f"\nPronto em {time.time() - t0:.0f} s.")
         resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
         resumo["alternativas"] = ids
+        resumo["graficos"] = lista_graficos(figs, esc_g)
         return resumo
     etapa("4. Croquis e gráficos")
-    figs = desenhar(p, esc_mem, por_id, analisadas, pasta, log)
+    figs = desenhar(p, esc_mem, por_id, analisadas, pasta, log, perfil, par, itens, motor)
     etapa("5. Memória de cálculo")
     arqs = MEM.gerar(p, adot, der, par, perfil, itens, total, analisadas, esc_mem, por_id, figs, motor, pasta,
                      so_triagem or not motor, log, extras=extras, linhas_rank=linhas, familias=familias)
     resumo = montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, time.time() - t0)
+    resumo["graficos"] = lista_graficos(figs, esc_mem)
     gravar_json(pasta / "resumo.json", resumo)
     log(f"\nPronto em {time.time() - t0:.0f} s. Memória: {arqs.get('html')}")
     return resumo
@@ -438,9 +440,27 @@ def resolver_ids(pedidos, por_id, analisadas):
     return saida
 
 
-def desenhar(p, esc, por_id, analisadas, pasta, log):
+def desenhar(p, esc, por_id, analisadas, pasta, log, perfil=None, par=None, itens=None, motor=None):
+    """Croquis (figs[chave]), gráficos de esforços de cada escolha (figs[chave + '|graf']) e os gráficos gerais
+    FS × parâmetro (figs['|fs_param']) e triagem × parâmetro (figs['|triagem_param'])."""
+    from . import graficos as G
     figs = {}
     pf = pasta / "figuras"
+    try:
+        if itens:
+            a = G.triagem_parametro(itens, p, pf / "triagem_parametros.png")
+            if a:
+                figs["|triagem_param"] = [(a, "Triagem: margem mínima (1,00 = limite) e δ/H da viga sobre apoio elástico "
+                                              "de cada combinação que fecha, em função de cada parâmetro variado.",
+                                           "triagem (programa)")]
+        if analisadas:
+            rot = motor.rotulo if motor else "programa"
+            a = G.fs_parametro(analisadas, por_id, p, pf / "fs_parametros.png", rot)
+            if a:
+                figs["|fs_param"] = [(a, f"FS calculado no {rot} em função de cada parâmetro que variou entre as "
+                                         "alternativas calculadas (verde: aprovada; vermelho: reprovada).", rot)]
+    except Exception as e:  # noqa: BLE001
+        log(f"  gráficos × parâmetro falharam: {type(e).__name__}: {e}")
     for chave, ida in esc.items():
         item = por_id.get(ida)
         if not item:
@@ -462,7 +482,35 @@ def desenhar(p, esc, por_id, analisadas, pasta, log):
             figs[chave].append((arq, "Deslocamento horizontal e momento fletor ao longo da estaca."))
         except Exception as e:  # noqa: BLE001
             log(f"  croqui de {chave} falhou: {type(e).__name__}: {e}")
+        if perfil is not None and par is not None:
+            try:
+                figs[chave + "|graf"] = G.esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref)
+            except Exception as e:  # noqa: BLE001
+                log(f"  gráficos de esforços de {chave} falharam: {type(e).__name__}: {e}")
     return figs
+
+
+def lista_graficos(figs, esc):
+    """Gráficos para o painel de resultado do app: [{grupo, arquivo (relativo à raiz), legenda}]."""
+    from .memoria import NOMES_ESC
+    out = []
+    for chave, lst in (figs or {}).items():
+        if chave == "|triagem_param":
+            grupo = "Triagem × parâmetro variado"
+        elif chave == "|fs_param":
+            grupo = "FS × parâmetro variado"
+        elif chave.endswith("|graf"):
+            k = chave[:-5]
+            grupo = f"{NOMES_ESC.get(k, k.replace('escolhida:', 'Alternativa ').replace('familia:', 'Melhor '))}: {esc.get(k, '')}"
+        else:
+            continue
+        for f in lst:
+            try:
+                rel = str(Path(f[0]).resolve().relative_to(RAIZ)).replace("\\", "/")
+            except ValueError:
+                continue
+            out.append({"grupo": grupo, "arquivo": rel, "legenda": f[1]})
+    return out
 
 
 def montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, pasta, dt):
