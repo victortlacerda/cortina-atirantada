@@ -39,8 +39,8 @@ GRUPOS = [
      "Cada combinação destas listas vira uma alternativa de cortina, dimensionada à mão em segundos. As melhores "
      "(custo x robustez) vão para o programa de cálculo. Escreva os valores separados por vírgula."),
     ("criterios", "12. Critérios de aceitação", "O que uma alternativa precisa atender no programa de cálculo."),
-    ("modo", "Modo de cálculo", "Otimizador: estuda várias alternativas e escolhe. Solução própria: você monta uma "
-     "cortina e o programa calcula e verifica só ela."),
+    ("modo", "Cálculo e memória", "Otimizador: estuda várias alternativas e escolhe. Solução própria: você monta uma "
+     "cortina e o programa calcula e verifica só ela. A memória pode ser completa, simplificada ou as duas."),
     ("otimizador", "Otimizador: rodadas no programa", "Quantas alternativas vão para o programa e quantas rodadas de correção."),
     ("propria", "Solução própria",
      "Monte uma cortina do seu jeito. Os dados do projeto (solo, estaca, aço, critérios, preços, programa) são os da "
@@ -134,7 +134,7 @@ CAMPOS = [
     C("empresa", "projeto", "Empresa / escritório", "", "", "Opcional. Topo da capa da memória (padrão ABNT).", "txt"),
     C("cidade", "projeto", "Cidade", "", "", "Opcional. Rodapé da capa, com o mês e o ano.", "txt"),
     C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
-    C("memoria_tipo", "projeto", "Memória de cálculo", "", "completa",
+    C("memoria_tipo", "modo", "Memória de cálculo a gerar", "", "completa",
       "completa: todas as contas passo a passo (triagem, empuxos, aço, bulbo, ficha, viga sobre apoio elástico, custo). "
       "simplificada: só os dados de entrada, o quadro de decisão, a geometria e as verificações de cada solução, os "
       "gráficos de esforços e os prints principais do programa (pasta memoria_simplificada). As duas: gera as duas.",
@@ -311,7 +311,9 @@ CAMPOS = [
     C("rodadas", "otimizador", "Rodadas", "", 2,
       "Rodada 1: vai para o programa a seleção da triagem (pontos de Pareto, extremos e casos comparados). Rodada 2 em diante: cada reprovada volta corrigida conforme o motivo. Todo acréscimo é calculado. FS, deslocamento ou recalque: r = FS_mín/FS (ou δ/δ_máx, recalque/máx), e cada versão multiplica uma coisa por r: ficha, trecho livre, bulbo ou fator de carga (arredondados para cima), e outra com uma linha a mais (vãos redistribuídos igualmente até o fundo). Aço ou bulbo: cada linha redimensionada com a sua força no PLAXIS. Bulbo cortado pela superfície no Slide: trecho livre até o corte + máx(1,5 m; 0,2·H) (FHWA GEC-4). Momento ou deslocamento: mais uma linha. Correção com geometria igual a uma já calculada é pulada; vagas que sobram são completadas com as próximas da triagem. Com 1, só a seleção inicial.", "int"),
     # modo e solução própria
-    C("modo", "modo", "Modo de cálculo", "", "otimizador", "Escolhido pelas abas Otimizador / Solução própria.", "opcao",
+    C("modo", "modo", "Modo de cálculo", "", "otimizador",
+      "otimizador: estuda as combinações da aba Otimizador e leva as melhores ao programa. solução própria: só a "
+      "cortina da aba Solução própria, sem otimizador. Abrir uma das abas 2 também troca o modo.", "opcao",
       opcoes=["otimizador", "solução própria"]),
     C("p_zs", "propria", "Profundidade de cada linha de tirantes (z, do topo)", "m", "2.0, 5.0",
       "Uma profundidade por linha, de cima para baixo, separadas por vírgula. Com a 1.ª linha na própria viga, a "
