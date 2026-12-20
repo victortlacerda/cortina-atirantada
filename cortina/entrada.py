@@ -171,13 +171,13 @@ CAMPOS = [
     C("alfa_E", "estaca", "αE (tipo de agregado, NBR 6118) (E da Plate no PLAXIS)", "", 1.0,
       "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
     C("gamma_concreto", "estaca", "Peso específico do concreto (w da Plate no PLAXIS) (Unit Weight do concreto no Slide)", "kN/m³", 25.0, "Peso da estaca (PLAXIS desconta o solo deslocado)."),
-    C("viga_topo", "estaca", "Viga de coroamento no topo (Fixed-end anchor como mola no topo da Plate no PLAXIS)", "", "com viga",
-      "Viga de concreto que une as cabeças das estacas (o normal em obra). 'com viga': a viga entra no custo e a "
-      "1.ª linha de tirantes fica na própria viga ou abaixo dela, em longarina própria (veja a opção seguinte). "
-      "'sem viga': caso especial, sem nada no topo; cada linha tem a sua longarina e a 1.ª linha fica a pelo menos a "
-      "profundidade mínima abaixo do topo. 'comparar com e sem': gera as duas famílias e mostra lado a lado. "
-      "Atenção: o cálculo não dá à viga nenhum ganho estrutural (o modelo é por metro de cortina), então 'sem viga' "
-      "sai sempre mais barato pelo custo da viga.", "opcao", opcoes=["com viga", "sem viga", "comparar com e sem"]),
+    C("viga_topo", "estaca", "Viga de coroamento no topo (Fixed-end anchor como mola no topo da Plate no PLAXIS)", "", "sem viga",
+      "Viga de concreto que une as cabeças das estacas. 'sem viga' (padrão): nada no topo; cada linha tem a sua "
+      "longarina e a 1.ª linha fica a pelo menos a profundidade mínima abaixo do topo. 'com viga': a viga entra no "
+      "custo e a 1.ª linha de tirantes fica na própria viga ou abaixo dela, em longarina própria (veja a opção "
+      "seguinte); a viga só ajuda no cálculo se for escolhida como mola ou apoio fixo em 'Viga como apoio'. "
+      "'comparar com e sem': gera as duas famílias e mostra lado a lado.", "opcao",
+      opcoes=["sem viga", "com viga", "comparar com e sem"]),
     C("linha1_viga", "estaca", "Com viga: onde fica a 1.ª linha de tirantes", "", "comparar as duas",
       "'na viga': a 1.ª linha é ancorada na própria viga de coroamento (z = h/2), sem longarina para ela. "
       "'abaixo da viga': a 1.ª linha fica abaixo da viga, na sua própria longarina, nas profundidades da lista "
