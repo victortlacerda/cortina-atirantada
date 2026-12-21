@@ -166,7 +166,7 @@ function mostrarAba(aba) {
   $("#exemplos").hidden = aba !== "calcular";
   const propria = modoAtual() === "solução própria";
   document.body.classList.toggle("modo-propria", propria);
-  const nome = PROG === "plaxis" ? "PLAXIS 2D" : "Slide";
+  const nome = ({ plaxis: "PLAXIS 2D", slide: "Slide", geo5: "GEO5 2024" })[PROG] || PROG;
   const txt = propria ? "Modo: solução própria (uma cortina montada por você, sem otimizador)"
     : "Modo: otimizador (estuda várias alternativas e escolhe)";
   $("#modo-atual").textContent = txt + ". Troque nas abas 2 ou em Calcular.";
@@ -558,7 +558,7 @@ async function iniciar() {
   ESQ = await api("/api/esquema");
   PROG = ESQ.programa;
   document.body.classList.add(PROG);
-  const nome = PROG === "plaxis" ? "PLAXIS 2D" : "Slide";
+  const nome = ({ plaxis: "PLAXIS 2D", slide: "Slide", geo5: "GEO5 2024" })[PROG] || PROG;
   $("#titulo").textContent = `Cortina atirantada · ${nome}`;
   document.title = `Cortina atirantada · ${nome}`;
   $("#rodape-prog").textContent = `programa do ${nome}`;

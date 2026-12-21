@@ -152,6 +152,10 @@ class MotorGeo5:
                   "por metro (o GEO5 lê só o EI e o E na viga sobre apoio elástico).",
                   "GEO5 Slope Stability: equilíbrio limite; a estaca resiste com o cortante V e os tirantes com a "
                   "capacidade admissível quando a superfície passa além do trecho livre.",
+                  "GEO5 Sheeting Design (ficha) não entra na cortina atirantada: o Sheeting Design só recebe os dados "
+                  "do Sheeting Check por Copy data / Paste data, e os tirantes não vão junto (ele calcula a cortina "
+                  "como em balanço). A ficha fica com o cálculo manual e com o Sheeting Check (etapas) e o Slope "
+                  "Stability (global).",
                   "GEO5: sem API; o programa gera o GEO5 XML e opera a janela do GEO5 (não mexa no GEO5 enquanto roda)."]
 
     def __init__(self):
@@ -188,7 +192,7 @@ class MotorGeo5:
             ["Tirantes (Anchors)", "posição, α, trecho livre, bulbo, espaçamento e protensão do app; E = 210 GPa e "
              "diâmetro que dá a área EA/E do app", "alternativa"],
             ["Etapas", f"escava até {br(p['escavar_abaixo'])} m abaixo de cada linha, instala e protende; última "
-             "escavação até H", "entrada (as mesmas do PLAXIS)"],
+             "escavação até H", "entrada"],
             ["Água", "NA atrás no zw; na frente, no fundo da escavação de cada etapa (se acima)", "seção 3"],
             ["Estabilidade global", "Slope Stability, Spencer, superfície circular e poligonal com otimização; estaca "
              f"como anti-slide pile (V = {br(der['V_estaca'], 1)} kN, espaçamento {br(p['s_estaca'])} m); tirantes com "

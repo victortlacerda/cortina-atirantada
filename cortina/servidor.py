@@ -190,6 +190,9 @@ def criar_handler(programa, trabalho):
                     adot, _ = E.derivados(p)
                 except Exception as e:  # noqa: BLE001
                     return self._json({"erros": [str(e)], "adotados": []})
+                if programa == "geo5":           # nomes do GEO5; item só de outro programa sai
+                    adot = [dict(a, rot=E.so_programa(a["rot"], programa), conta=E.so_programa(a["conta"], programa))
+                            for a in adot if E.so_programa(a["rot"], programa)]
                 return self._json({"erros": [], "adotados": adot})
             if u.path == "/api/salvar":
                 nome = re.sub(r"[^\w\-]+", "_", d.get("nome") or "projeto").strip("_") or "projeto"

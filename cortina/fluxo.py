@@ -148,6 +148,8 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
     memória só com o passo a passo dessas alternativas, em memoria_<ids>/ (a memória completa não é tocada)."""
     t0 = time.time()
     programa = motor.nome if motor else projeto.get("programa", "plaxis")
+    from . import documento as DOC
+    DOC.PROGRAMA = programa          # nomes do GEO5 na memória (geo5/nomes.py)
     p, erros = E.normalizar(projeto)
     if erros:
         raise ValueError("Entradas com problema:\n- " + "\n- ".join(erros))

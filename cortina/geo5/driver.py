@@ -274,6 +274,47 @@ class Geo5:
         time.sleep(1.5)
         self._esperar_pronto()
 
+    # ------------------------------------------------------------------ Sheeting Design
+    def copiar_dados(self):
+        """Edit > Copy data: o GEO5 guarda os dados do projeto para colar em outro módulo (o Sheeting Design não
+        importa XML; o caminho é importar no Sheeting Check, copiar e colar no Sheeting Design)."""
+        self._teclas(["%e", "{DOWN}", "{DOWN}", "{DOWN}", "{ENTER}"])
+        time.sleep(2)
+        self._esperar_pronto()
+
+    def colar_dados_novo(self, timeout=30):
+        """Edit > Paste data into new project, com todos os itens marcados (OK no quadro "Data to paste")."""
+        self._teclas(["%e", "{DOWN}", "{DOWN}", "{DOWN}", "{DOWN}", "{ENTER}"])
+        dlg = self.app.window(class_name="TGeoDlgClipboardPaste")
+        dlg.wait("visible", timeout=timeout)
+        for c in dlg.descendants():
+            if c.window_text().replace("&", "") == "OK":
+                c.click()
+                break
+        else:
+            raise ErroGeo5("Não achei o OK do quadro Data to paste")
+        time.sleep(2)
+        self._esperar_pronto()
+
+    def reducao_passivo(self, coef):
+        """Quadro Analysis do Sheeting Design: Coeff. of reduction of passive pressure = coef (recalcula)."""
+        radio = campo = None
+        for c in self.main.descendants():
+            if not c.is_visible():
+                continue
+            if c.class_name() == "TEnvRadioButton" and c.window_text().startswith("Coeff. of reduction"):
+                radio = c
+            elif c.class_name() == "TEnvTextInputControl":
+                campo = campo or c
+        if radio is None or campo is None:
+            raise ErroGeo5("Não achei o campo Coeff. of reduction of passive pressure (o quadro Analysis está aberto?)")
+        radio.click()
+        time.sleep(0.5)
+        campo.click()
+        campo.type_keys("^a{BACKSPACE}" + f"{coef:.2f}".replace(".", ",") + "{TAB}", set_foreground=True)
+        time.sleep(2)
+        self._esperar_pronto()
+
     # ------------------------------------------------------------------ Slope Stability
     def abrir_analise_talude(self):
         """Input > Analysis pela tecla de atalho do item (Anal_y_sis): a posição no menu muda com o modelo."""

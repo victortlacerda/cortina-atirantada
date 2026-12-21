@@ -4,3 +4,4 @@ shapely>=2.0
 openpyxl
 python-docx
 Pillow
+pywinauto>=0.6; sys_platform == "win32"

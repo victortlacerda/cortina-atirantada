@@ -525,7 +525,7 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         tabela_verificacoes(doc, h, p)
         fp = figuras_caso(pasta, programa, h, p, log)
         if fp:
-            doc.p(f"Modelo, fases e resultados do caso {h['id']} no {'PLAXIS 2D' if programa == 'plaxis' else 'Slide'}:")
+            doc.p(f"Modelo, fases e resultados do caso {h['id']} no {({'plaxis': 'PLAXIS 2D', 'slide': 'Slide', 'geo5': 'GEO5 2024'}).get(programa, programa)}:")
             for arq, leg, fonte in fp:
                 doc.img(arq, leg, fonte)
     doc.h(2, f"{num}.9 Custo por metro de cortina")

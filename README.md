@@ -1,5 +1,7 @@
 # cortina-atirantada
 
+**GEO5 2024:** também há o programa do GEO5 (`PROGRAMA_GEO5.bat`). Como ele se conecta ao GEO5 (sem API: GEO5 XML + automação da janela em Python) está em [GEO5.md](GEO5.md).
+
 Dois programas para projetar **cortina de estacas atirantada**, um para o **PLAXIS 2D** e outro para o
 **Slide2 (6.0)**. Você preenche os dados do caso numa página HTML (ou no terminal), o programa dimensiona à
 mão todas as combinações de layout (número de linhas, cota da 1ª linha, espaçamento, inclinação, comprimentos,

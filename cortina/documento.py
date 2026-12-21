@@ -26,6 +26,14 @@ import subprocess
 from pathlib import Path
 
 FONTE_PADRAO = "elaborada pelo programa"
+PROGRAMA = ""      # o fluxo define; com "geo5", os textos saem com os nomes do GEO5 (geo5/nomes.py)
+
+
+def _programa(doc):
+    if PROGRAMA == "geo5":
+        from .geo5.nomes import filtrar_documento
+        return filtrar_documento(doc)
+    return doc
 
 
 class Documento:
@@ -157,6 +165,7 @@ figure img { max-width: 100%; }
 
 
 def para_html(doc: Documento, destino: Path):
+    doc = _programa(doc)
     blocos, sumario, figs, tabs = _estrutura(doc)
     m = doc.meta
     e = html.escape
@@ -236,6 +245,7 @@ def _tex_txt(s):
 
 
 def para_latex(doc: Documento, pasta: Path, nome: str):
+    doc = _programa(doc)
     pasta.mkdir(parents=True, exist_ok=True)
     blocos, _, _, _ = _estrutura(doc)
     m = doc.meta
@@ -374,6 +384,7 @@ def _eq_png(latex, dpi=220):
 
 
 def para_docx(doc: Documento, destino: Path, log=print):
+    doc = _programa(doc)
     try:
         from docx import Document as DocxDocument
         from docx.enum.table import WD_TABLE_ALIGNMENT
