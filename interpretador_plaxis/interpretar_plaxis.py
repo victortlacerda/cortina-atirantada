@@ -552,12 +552,17 @@ def figuras(dados, pasta, s):
     cs = cores(len(fases))
     ncol = 3 if len(fases) > 4 else 2
     por_est = (lambda v, u: f"({br(v * s, 1)} {u}/estaca)") if s else (lambda v, u: None)
+    neg_esc = dados["lado_atras"] > 0  # solo contido em +x: ux negativo = parede indo para a escavação
+    sentido = "negativo = para a escavação" if neg_esc else "positivo = para a escavação"
 
     # 1. esforços na estaca
-    fig, axs = plt.subplots(1, 3, figsize=(12, 7), sharey=True)
-    for (ax, campo, rot, un) in zip(axs, ("M", "Q", "N"),
-                                    ("Momento fletor M (kN·m/m)", "Cortante Q = força horizontal (kN/m)",
-                                     "Normal N (kN/m)"), ("kN·m/m", "kN/m", "kN/m")):
+    fig, axs = plt.subplots(1, 3, figsize=(12, 7.4), sharey=True)
+    for (ax, campo, rot, un, tit) in zip(
+            axs, ("M", "Q", "N"),
+            ("M (kN·m por metro de parede)", "Q (kN por metro de parede)", "N (kN por metro; negativo = compressão)"),
+            ("kN·m/m", "kN/m", "kN/m"),
+            ("Momento fletor M", "Cortante Q\n(força horizontal que a seção transmite)", "Força normal N (axial)")):
+        ax.set_title(tit, fontsize=9.5)
         for reg, c in zip(fases, cs):
             if reg["parede"]:
                 ax.plot(reg["parede"][campo], reg["parede"]["z"], color=c, lw=1.4, label=reg["nome"])
@@ -575,10 +580,24 @@ def figuras(dados, pasta, s):
             marca_max(ax, [e[0]], [e[1]], un, extra=" ".join(filter(None, [por_est(e[0], un.split("/")[0]), e[2]])))
     axs[0].set_ylabel("profundidade z a partir do topo da parede (m)")
     legenda_abaixo(axs[1], ncol=ncol, dy=-0.09)
-    fig.suptitle("Esforços na parede/estaca (PLAXIS 2D, por metro de parede)", x=0.01, ha="left", fontsize=11)
+    fig.suptitle("Figura 1 – Esforços ao longo da estaca/parede em cada fase da obra" + (
+        f" (por metro de parede; × {br(s, 2)} m = por estaca)" if s else " (por metro de parede)"),
+        x=0.01, ha="left", fontsize=11)
     fig.tight_layout()
-    figs.append(("esforcos.png", "Momento, cortante (força horizontal na estaca) e normal em todas as fases; "
-                 "o ponto marca o máximo de todas as fases."))
+    figs.append(("esforcos.png", "Esforços na estaca/parede", [
+        "<b>O que mostra:</b> os esforços internos da estaca ao longo da profundidade z, uma curva por fase da obra "
+        "(cor mais clara = fase mais avançada). São os valores que entram no dimensionamento à flexão (M), ao "
+        "cisalhamento (Q) e à compressão (N).",
+        "<b>Momento fletor M:</b> o ponto vermelho é o maior momento, em valor absoluto, de todas as fases. "
+        "O sinal só indica qual face da estaca fica tracionada.",
+        "<b>Cortante Q:</b> é a força horizontal que atravessa cada seção da estaca (o \"cortante\" do "
+        "dimensionamento). Ele troca de sinal ao longo da estaca, por isso estão marcados o maior positivo (azul) e o "
+        "maior negativo (vermelho). Para o estribo vale o maior dos dois em módulo.",
+        "<b>Força normal N:</b> esforço axial da estaca (peso próprio e componente vertical dos tirantes); "
+        "negativo = compressão, convenção do PLAXIS.",
+        "<b>Unidades:</b> o PLAXIS 2D é um modelo por metro de parede. " + (
+            f"Os valores por estaca (multiplicados pelo espaçamento de {br(s, 2)} m) aparecem entre parênteses."
+            if s else "Para ter por estaca, rode de novo e informe o espaçamento entre estacas.")]))
     fig.savefig(pasta / figs[-1][0], dpi=170, bbox_inches="tight")
     plt.close(fig)
 
@@ -588,30 +607,46 @@ def figuras(dados, pasta, s):
         lados = sorted({k for r in fin for k in r["empuxo"]}, key=lambda k: k != dados["interface_atras"])
         fig, axs = plt.subplots(1, len(lados), figsize=(5.5 * len(lados), 7), sharey=True, squeeze=False)
         for ax, lado in zip(axs[0], lados):
-            nome_lado = "atrás (solo contido)" if lado == dados["interface_atras"] else "na frente (escavação)"
+            atras_ = lado == dados["interface_atras"]
+            nome_lado = "atrás (solo contido)" if atras_ else "na frente (ficha, abaixo do fundo)"
             best = None
             for reg, c in zip(fases, cs):
                 d = reg["empuxo"].get(lado)
                 if not d:
                     continue
-                ax.plot(d["ef"], d["z"], color=c, lw=1.4, label=f"{reg['nome']}: efetiva, E' = {br(d['E_ef'], 0)} kN/m")
+                ax.plot(d["ef"], d["z"], color=c, lw=1.4,
+                        label=f"{reg['nome']}: efetiva σ'n, força E' = {br(d['E_ef'], 0)} kN/m")
                 if not all(map(math.isnan, d["tot"])) and reg is fin[-1]:
                     ax.plot(d["tot"], d["z"], color=c, lw=1.0, ls="--",
-                            label=f"{reg['nome']}: total (com água), E = {br(d['E_tot'], 0)} kN/m")
+                            label=f"{reg['nome']}: total (solo + água), força E = {br(d['E_tot'], 0)} kN/m")
                 for v, z in zip(d["ef"], d["z"]):
                     if best is None or abs(v) > abs(best[0]):
                         best = (v, z, reg["nome"])
             eixo_prof(ax, H)
             if best:
                 marca_max(ax, [best[0]], [best[1]], "kPa", extra=best[2])
-            ax.set_xlabel(f"pressão normal na parede {nome_lado} (kPa)")
-            ax.set_title(f"interface {'negativa' if lado == 'neg' else 'positiva'}: {nome_lado}", fontsize=9)
+            ax.set_xlabel("pressão horizontal do solo contra a parede (kPa)")
+            ax.set_title(("Empuxo ATRÁS da parede (solo contido, empurra a parede)" if atras_ else
+                          "Empuxo NA FRENTE (solo da ficha, abaixo do fundo, resiste)") +
+                         f"\ninterface {'negativa' if lado == 'neg' else 'positiva'} do PLAXIS", fontsize=9.5)
             legenda_abaixo(ax, ncol=1, dy=-0.09, fs=7)
         axs[0][0].set_ylabel("profundidade z a partir do topo da parede (m)")
-        fig.suptitle("Empuxos na parede (tensão normal nas interfaces, compressão positiva)", x=0.01, ha="left", fontsize=11)
+        fig.suptitle("Figura 2 – Empuxos: pressão que o solo faz contra a parede, em cada fase", x=0.01, ha="left",
+                     fontsize=11)
         fig.tight_layout()
-        figs.append(("empuxos.png", "Pressão normal efetiva nas interfaces da parede em cada fase (linhas cheias) e total "
-                     "na última fase (tracejada). E = resultante por metro."))
+        figs.append(("empuxos.png", "Empuxos na parede", [
+            "<b>O que mostra:</b> a pressão horizontal que o solo exerce contra a parede, ao longo da profundidade z, "
+            "lida nas interfaces solo-parede do PLAXIS (tensão normal σ'n, compressão positiva). À esquerda, o solo "
+            "contido atrás da parede, que a empurra; à direita, o solo abaixo do fundo da escavação (ficha), que resiste.",
+            "<b>Efetiva (linha cheia):</b> só a parcela do solo, sem a água. É o empuxo de terra propriamente dito. "
+            "<b>Total (tracejada, última fase):</b> solo + pressão da água. Se as duas coincidem, não há poropressão "
+            "junto à parede no modelo.",
+            "<b>Força E' (na legenda):</b> é a área do diagrama, ou seja, a força total do empuxo por metro de parede "
+            "(kN/m). Numa cortina em balanço, E' atrás e E' na frente ficam quase iguais, porque o empuxo de trás é "
+            "equilibrado pelo solo da frente; com tirantes, a diferença é levada pelos tirantes.",
+            "<b>Ponto vermelho:</b> a maior pressão de todas as fases. Se ele cair na ponta da estaca ou num canto, "
+            "costuma ser um pico localizado da malha; para dimensionar, use a forma do diagrama.",
+            "Em cada fase a curva da frente começa no fundo da escavação daquela fase, porque acima dele não há solo."]))
         fig.savefig(pasta / figs[-1][0], dpi=170, bbox_inches="tight")
         plt.close(fig)
 
@@ -638,14 +673,18 @@ def figuras(dados, pasta, s):
                         bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=c, lw=0.6))
         ax.set_xticks(range(len(fases)))
         ax.set_xticklabels([r["nome"] for r in fases], rotation=35, ha="right", fontsize=8)
-        ax.set_ylabel("força no tirante (kN, como o PLAXIS dá)")
+        ax.set_ylabel("força axial no tirante (kN)")
+        ax.set_xlabel("fase da obra (na ordem de execução)")
         ax.grid(True)
         ax.margins(x=0.08, y=0.25)
         legenda_abaixo(ax, ncol=min(3, len(nomes)), dy=-0.32)
-        fig.suptitle("Força nos tirantes por fase", x=0.01, ha="left", fontsize=11)
+        fig.suptitle("Figura 3 – Força em cada tirante ao longo das fases da obra", x=0.01, ha="left", fontsize=11)
         fig.tight_layout()
-        figs.append(("tirantes.png", "Força em cada tirante ao longo das fases; o ponto marca o máximo de cada tirante, "
-                     "com a profundidade z da cabeça."))
+        figs.append(("tirantes.png", "Forças nos tirantes", [
+            "<b>O que mostra:</b> a força axial em cada tirante em cada fase, desde a fase em que ele é instalado "
+            "(protensão) até o fim da escavação. A legenda dá a profundidade z da cabeça de cada tirante.",
+            "<b>Ponto:</b> a maior força de cada tirante; é a carga de trabalho que vai para o dimensionamento do aço "
+            "e do bulbo. A força é a do PLAXIS (por tirante, quando o material tem espaçamento L_spacing)."]))
         fig.savefig(pasta / figs[-1][0], dpi=170, bbox_inches="tight")
         plt.close(fig)
 
@@ -657,7 +696,8 @@ def figuras(dados, pasta, s):
         if reg.get("solo") and reg["solo"]["d"]:
             a2.plot(reg["solo"]["d"], reg["solo"]["uy"], color=c, lw=1.4, label=reg["nome"])
     eixo_prof(a1, H)
-    a1.set_xlabel("deslocamento horizontal da parede ux (mm)")
+    a1.set_xlabel(f"ux (mm; {sentido})")
+    a1.set_title("Deslocamento HORIZONTAL da parede\n(quanto a cortina se desloca)", fontsize=9.5)
     a1.set_ylabel("profundidade z a partir do topo da parede (m)")
     e = env(fases, "parede", "ux")
     if e:
@@ -674,16 +714,26 @@ def figuras(dados, pasta, s):
         a2.annotate(f"máx {br(best[0], 1)} mm\n{best[2]}\nz = 0,00 m (superfície), a {br(best[1], 2)} m da parede",
                     (best[1], best[0]), xytext=(12, 10), textcoords="offset points", ha="left", va="bottom", fontsize=7.5,
                     color="#d62728", bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#d62728", lw=0.6))
-    a2.set_xlabel("distância à parede, atrás (m)")
-    a2.set_ylabel("recalque da superfície uy (mm)")
+    a2.set_xlabel("distância à parede, no terreno atrás dela (m)")
+    a2.set_ylabel("uy (mm; negativo = terreno descendo)")
+    a2.set_title("Recalque VERTICAL do terreno atrás da parede, na superfície (z = 0)\n(quanto o vizinho afunda)",
+                 fontsize=9.5)
     a2.grid(True)
     a2.axhline(0, color="#404040", lw=0.6)
     a2.margins(y=0.12)
     legenda_abaixo(a1, ncol=2, dy=-0.1)
     legenda_abaixo(a2, ncol=ncol, dy=-0.1)
-    fig.suptitle("Deslocamentos", x=0.01, ha="left", fontsize=11)
+    fig.suptitle("Figura 4 – Deslocamentos: da parede (horizontal) e do terreno atrás dela (vertical)", x=0.01,
+                 ha="left", fontsize=11)
     fig.tight_layout()
-    figs.append(("deslocamentos.png", "Deslocamento horizontal da parede e recalque da superfície atrás dela, por fase."))
+    figs.append(("deslocamentos.png", "Deslocamentos", [
+        "<b>À esquerda, deslocamento horizontal da parede (ux):</b> quanto cada ponto da cortina se move para os "
+        f"lados, ao longo da profundidade z ({sentido}). O ponto marca o maior valor, em geral no topo.",
+        "<b>À direita, recalque do terreno (uy):</b> quanto a superfície do terreno atrás da parede desce, em função "
+        "da distância à parede; é o que afeta vizinhos, calçadas e redes. Negativo = descendo.",
+        "São duas grandezas diferentes: a primeira é a abertura da cortina, a segunda é o afundamento do terreno "
+        "vizinho. Os deslocamentos são os acumulados que o PLAXIS dá em cada fase (se uma fase usa \"reset "
+        "displacements to zero\", a contagem recomeça nela)."]))
     fig.savefig(pasta / figs[-1][0], dpi=170, bbox_inches="tight")
     plt.close(fig)
     return figs
@@ -747,13 +797,19 @@ def tabelas(dados, pasta, s):
 def envoltoria(dados, s):
     fases = dados["fases"]
     res = []
-    for campo, rot, un in (("M", "Momento fletor", "kN·m/m"), ("Q", "Cortante = força horizontal na estaca", "kN/m"),
-                           ("N", "Normal", "kN/m"), ("ux", "Deslocamento horizontal da parede", "mm")):
-        for sinal, suf in (((1, " (máximo positivo)"), (-1, " (máximo negativo)")) if campo == "Q" else ((0, ""),)):
+    sentido = "negativo = para a escavação" if dados["lado_atras"] > 0 else "positivo = para a escavação"
+    EXPL = {"M": "maior momento da estaca, para a armadura de flexão",
+            "Q": "força horizontal que a seção da estaca transmite, para o estribo",
+            "N": "esforço axial da estaca (negativo = compressão)",
+            "ux": f"quanto a cortina se desloca na horizontal ({sentido})"}
+    for campo, rot, un in (("M", "Momento fletor", "kN·m/m"), ("Q", "Cortante (força horizontal na estaca)", "kN/m"),
+                           ("N", "Força normal", "kN/m"), ("ux", "Deslocamento horizontal da parede", "mm")):
+        for sinal, suf in (((1, ", maior positivo"), (-1, ", maior negativo")) if campo == "Q" else ((0, ""),)):
             e = env(fases, "parede", campo, sinal)
             if e:
-                est = f"{br(e[0] * s, 1)} {un.split('/')[0]}/estaca" if s and campo != "ux" else ""
-                res.append((rot + suf, f"{br(e[0], 1)} {un}", est, br(e[1], 2), e[2]))
+                est = f"{br(e[0] * s, 1)} {un.split('/')[0]} por estaca" if s and campo != "ux" else ""
+                res.append((rot + suf, f"{br(e[0], 1)} {un}", "; ".join(filter(None, [EXPL[campo], est])),
+                            br(e[1], 2), e[2]))
     for lado_k, rot in ((dados["interface_atras"], "atrás"), (None, "frente")):
         best = None
         for r in fases:
@@ -764,15 +820,19 @@ def envoltoria(dados, s):
                     if best is None or abs(v) > abs(best[0]):
                         best = (v, z, r["nome"], d["E_ef"])
         if best:
-            res.append((f"Pressão efetiva máxima {rot}", f"{br(best[0], 1)} kPa", f"resultante E' = {br(best[3], 0)} kN/m",
-                        br(best[1], 2), best[2]))
+            quem = ("solo contido, que empurra a parede" if rot == "atrás" else
+                    "solo da ficha, abaixo do fundo, que resiste")
+            res.append((f"Maior pressão do solo {'atrás' if rot == 'atrás' else 'na frente'} da parede (σ'n)", f"{br(best[0], 1)} kPa",
+                        f"{quem}; força total desse lado na fase: E' = {br(best[3], 0)} kN/m", br(best[1], 2), best[2]))
     tir = {}
     for r in fases:
         for t in r["tirantes"]:
             if t["nome"] not in tir or abs(t["F"]) > abs(tir[t["nome"]][0]["F"]):
                 tir[t["nome"]] = (t, r["nome"])
     for nome, (t, f) in tir.items():
-        res.append((f"Tirante {nome}", f"{br(t['F'], 1)} kN", f"inclinação {br(t['ang'], 0)}°", br(t["z"], 2), f))
+        res.append((f"Força no tirante {nome}", f"{br(t['F'], 1)} kN",
+                    f"maior força do tirante (carga de trabalho); inclinação {br(t['ang'], 0)}°; z = cabeça",
+                    br(t["z"], 2), f))
     best = None
     for r in fases:
         sl = r.get("solo")
@@ -781,13 +841,16 @@ def envoltoria(dados, s):
             if best is None or abs(sl["uy"][i]) > abs(best[0]):
                 best = (sl["uy"][i], sl["d"][i], r["nome"])
     if best:
-        res.append(("Recalque da superfície atrás", f"{br(best[0], 1)} mm", f"a {br(best[1], 2)} m da parede", "0,00", best[2]))
+        res.append(("Recalque do terreno atrás da parede", f"{br(best[0], 1)} mm",
+                    f"quanto a superfície desce (negativo = descendo), a {br(best[1], 2)} m da parede", "0,00", best[2]))
     ut = [(r["solo"]["utot_max"], r["nome"]) for r in fases if r.get("solo") and r["solo"].get("utot_max") is not None]
     if ut:
         u, f = max(ut)
-        res.append(("|u| máximo do modelo", f"{br(u, 1)} mm", "", "-", f))
+        res.append(("Maior deslocamento total do modelo |u|", f"{br(u, 1)} mm",
+                    "em qualquer ponto do solo (soma vetorial de ux e uy); só para conferência", "-", f))
     for x in dados["fs"]:
-        res.append((f"FS (ΣMsf) {x['nome']}", br(x["FS"], 3) if x["FS"] else "-", "", "-", x["nome"]))
+        res.append((f"Fator de segurança global (ΣMsf)", br(x["FS"], 3) if x["FS"] else "-",
+                    "redução de c' e tan φ' até a ruptura (fase de segurança do PLAXIS)", "-", x["nome"]))
     return res
 
 
@@ -795,20 +858,29 @@ def html_resumo(dados, nome, pasta, figs, env_, s):
     e = html.escape
     lin = "".join(f"<tr><td>{e(a)}</td><td class=n>{e(b)}</td><td>{e(c)}</td><td class=n>{e(d)}</td><td>{e(f)}</td></tr>"
                   for a, b, c, d, f in env_)
-    imgs = "".join(f"<figure><img src='{e(a)}'><figcaption>{e(b)}</figcaption></figure>" for a, b in figs)
+    imgs = "".join(f"<h2>Figura {i}. {e(t)}</h2><figure><img src='{e(a)}'></figure>" +
+                   "".join(f"<p>{p}</p>" for p in txts) for i, (a, t, txts) in enumerate(figs, 1))
     falt = ("<h2>Não lido</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in dados["faltou"]) + "</ul>") if dados["faltou"] else ""
     par = dados["parede"]
+    sentido_html = "negativo = para a escavação" if dados["lado_atras"] > 0 else "positivo = para a escavação"
     txt = f"""<!DOCTYPE html><html lang=pt-BR><meta charset=utf-8><title>PLAXIS: {e(nome)}</title>
 <style>body{{font-family:'Times New Roman',serif;max-width:1150px;margin:24px auto;padding:0 16px;color:#111}}
 table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{border:1px solid #999;padding:4px 8px}}
 th{{background:#eee}}.n{{text-align:right;white-space:nowrap}}img{{max-width:100%}}figure{{margin:22px 0}}
-figcaption{{font-size:13px;color:#333}}small{{color:#555}}</style>
+small{{color:#555}}.caixa{{border:1px solid #999;background:#fafafa;padding:8px 14px;font-size:15px}}
+p{{font-size:15px;line-height:1.45}}h2{{margin-top:34px;border-bottom:1px solid #ccc}}</style>
 <h1>Resultados para dimensionamento: {e(nome)}</h1>
 <p><small>Lido do PLAXIS 2D Output em {dt.datetime.now():%d/%m/%Y %H:%M}. Parede em x = {br(par['x'], 2)} m, topo em
 y = {br(par['ytopo'], 2)} m, comprimento {br(par['H'], 2)} m; z = profundidade a partir do topo. Esforços do PLAXIS 2D
 por metro de parede{f'; por estaca = × {br(s, 2)} m' if s else ''}. Empuxos: compressão positiva.</small></p>
-<h2>Máximos de todas as fases</h2>
-<table><tr><th>Grandeza</th><th>Máximo</th><th>Observação</th><th>z (m)</th><th>Fase</th></tr>{lin}</table>
+<div class=caixa><b>Como ler este resumo</b><ul>
+<li><b>z</b> é a profundidade medida a partir do topo da parede (z = 0 no topo, positivo para baixo).</li>
+<li>O PLAXIS 2D calcula <b>por metro de parede</b>{f'; o valor <b>por estaca</b> é o por metro × {br(s, 2)} m (espaçamento informado)' if s else ''}.</li>
+<li>Cada curva dos gráficos é uma <b>fase</b> da obra; a tabela abaixo traz o pior valor de todas as fases, com a fase onde ocorreu.</li>
+<li>Sinais: ux {e(sentido_html)}; uy negativo = terreno descendo; N negativo = compressão; pressões do solo positivas = compressão.</li>
+<li><b>Atrás</b> = lado do solo contido; <b>na frente</b> = lado escavado (o solo da ficha, abaixo do fundo).</li></ul></div>
+<h2>Piores valores de todas as fases</h2>
+<table><tr><th>Grandeza</th><th>Valor</th><th>O que é / observação</th><th>z (m)</th><th>Fase</th></tr>{lin}</table>
 <p><small>Tabelas completas: resumo_por_fase.csv, perfis_parede.csv, empuxos.csv, tirantes.csv (abrem no Excel).</small></p>
 {imgs}{falt}</html>"""
     (pasta / "resumo.html").write_text(txt, encoding="utf-8")
@@ -861,6 +933,7 @@ def main(argv=None):
     (pasta / "log_api.txt").write_text("\n".join(LOG + ["", "Não lido:"] + dados["faltou"]), encoding="utf-8")
     print("\nMÁXIMOS DE TODAS AS FASES")
     for a, b, c, d, f in env_:
+        c = c.split("; ")[-1] if "por estaca" in c or "E' =" in c else ""
         print(f"  {a:<45} {b:>16}  z = {d:>6} m  {c}  [{f}]")
     if dados["faltou"]:
         print(f"\n{len(dados['faltou'])} leitura(s) não feitas: veja log_api.txt")
