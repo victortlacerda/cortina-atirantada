@@ -58,6 +58,9 @@ class Trabalho:
                 if programa == "plaxis":
                     from .plaxis.motor import MotorPlaxis
                     motor = MotorPlaxis()
+                elif programa == "geo5":
+                    from .geo5.motor import MotorGeo5
+                    motor = MotorGeo5()
                 else:
                     from .slide.motor import MotorSlide
                     motor = MotorSlide()

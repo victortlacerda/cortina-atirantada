@@ -487,6 +487,9 @@ def so_programa(texto, programa):
     """Tira do texto o que é só do outro programa: o programa do PLAXIS não fala do Slide e vice-versa.
     Remove parênteses e frases que citam o outro; 'PLAXIS/Slide' vira o nome do programa atual."""
     import re
+    if programa == "geo5":                      # nomes reais do GEO5 no lugar dos do PLAXIS e do Slide
+        from .geo5.nomes import traduzir
+        return traduzir(texto)
     if not texto or programa not in ("plaxis", "slide"):
         return texto
     atual, outro = ("PLAXIS", "Slide") if programa == "plaxis" else ("Slide", "PLAXIS")
