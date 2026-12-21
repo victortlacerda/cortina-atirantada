@@ -134,7 +134,7 @@ def normalizar(res, p):
                                           f"≥ {br(req)} (configuração Brasil do GEO5)" if req else "",
                                           "ok" if not req or t["kranz_FS"] >= req else "NÃO"])
     for a in gl:
-        out["linhas_memoria"].append([f"Slope Stability: análise {a['n']} ({a['superficie']}, {a.get('metodo', '')})",
+        out["linhas_memoria"].append([f"Slope Stability: análise {a['n']} ({a['superficie']}, {a.get('metodo') or 'Spencer'})",
                                       f"FS = {br(a['FS'], 2)}" if a.get("FS") else "sem FS",
                                       f"≥ {br(p['FS_min'])}", "corta a estaca" if a["estaca_cortada"] else
                                       "passa abaixo da ponta"])

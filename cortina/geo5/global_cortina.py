@@ -59,9 +59,27 @@ def modelo_global(p, caso, der):
             "F": min(t["T_adm_aco"], t["T_adm_bulbo"])} for t in caso["tirantes"]]
     e = caso["estaca"]
     est = [{"x": X0, "z_topo": Zt, "L": L, "s": e["s"], "D": e["D"], "Vu": e["V"]}]
-    # superfície inicial (só o ponto de partida da otimização do GEO5): círculo que entra no fundo da escavação a
-    # H/2 da face e sai no terreno atrás dos bulbos, com o centro acima do terreno (exigência do GEO5)
+    # superfície inicial (só o ponto de partida da otimização do GEO5). Exigências do GEO5: centro acima do terreno e
+    # das duas pontas e o arco inteiro dentro do solo. 1ª tentativa: círculo que entra no fundo da escavação a H/2 da
+    # face e sai no terreno atrás dos bulbos (H/2 além da ponta), com o centro a H/2 acima do terreno. Se o arco sair
+    # do solo (tirantes curtos ou cortina em balanço), 2ª: centro sobre a face, a H/2 acima do terreno, passando pelo
+    # mesmo ponto do fundo.
     A = (X0 - 0.5 * H, Zt - H)
+
+    def dentro(xc, zc, r, a0, a1):
+        for i in range(1, 40):
+            a = a0 + (a1 - a0) * i / 40
+            x, z = xc + r * math.cos(a), zc + r * math.sin(a)
+            if z > (Zt - H if x < X0 else Zt) + 1e-6:
+                return False
+        return True
+
+    def arcos(xc, zc, r, C):
+        a0, a1 = math.atan2(A[1] - zc, A[0] - xc), math.atan2(C[1] - zc, C[0] - xc)
+        if a0 > a1:
+            a0 -= 2 * math.pi
+        return a0, a1
+
     C = (min(X0 + Lh + 0.5 * H, xr - 0.5), Zt)
     mx, mz = (A[0] + C[0]) / 2, (A[1] + C[1]) / 2
     dx, dz = C[0] - A[0], C[1] - A[1]
@@ -70,10 +88,12 @@ def modelo_global(p, caso, der):
     t = (Zt + 0.5 * H - mz) / uz
     xc, zcc = mx + ux * t, mz + uz * t
     r = math.hypot(A[0] - xc, A[1] - zcc)
-    a0 = math.atan2(A[1] - zcc, A[0] - xc)
-    a1 = math.atan2(C[1] - zcc, C[0] - xc)
-    if a0 > a1:
-        a0 -= 2 * math.pi
+    a0, a1 = arcos(xc, zcc, r, C)
+    if not dentro(xc, zcc, r, a0, a1):
+        xc, zcc = X0, Zt + 0.5 * H
+        r = math.hypot(A[0] - xc, A[1] - zcc)
+        C = (xc + math.sqrt(r * r - (zcc - Zt) ** 2), Zt)
+        a0, a1 = arcos(xc, zcc, r, C)
     pol = [(xc + r * math.cos(a), zcc + r * math.sin(a))
            for a in [a0 + (a1 - a0) * i / 8 for i in range(9)]]
     pol = [(round(x, 2), round(z, 2)) for x, z in pol]
