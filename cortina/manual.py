@@ -9,7 +9,7 @@ Método (o mesmo do memorial dos pacotes anteriores, agora com N camadas e água
 5. tirante: T = T_h · s / cos α; aço: n cordoalhas · T_adm; bulbo: π D L_b q_s / FS_b ≥ T;
    trecho livre além da cunha ativa (45 + φ/2) mais a folga;
 6. momento na estaca: estimativa (balanço acima da 1.ª linha, p·L²/10 entre linhas, viga apoiada abaixo da
-   última). O deslocamento e o momento "de projeto" vêm da viga sobre apoio elástico (viga.py) e do PLAXIS.
+   última). O deslocamento e o momento "de projeto" vêm do método da viga sobre apoio elástico (viga.py) e do PLAXIS.
 Unidades kN, m, kPa; z positivo para baixo a partir do topo.
 """
 from __future__ import annotations
@@ -100,7 +100,7 @@ def avaliar(perfil, alt, par):
         return True
     if alt.get("zs"):
         zs_t = [round(float(z), 2) for z in alt["zs"]]
-    elif viga == 2:                         # uma linha na própria viga (z = h/2) e as demais a partir de z1
+    elif viga == 2:                         # uma linha na própria viga de coroamento (z = h/2) e as demais a partir de z1
         zs_t = [round(par["h_viga"] / 2, 2)] + [round(alt["z1"] + k * alt["vao"], 2) for k in range(n - 1)]
     else:
         zs_t = [round(alt["z1"] + k * alt["vao"], 2) for k in range(n)]
@@ -110,12 +110,12 @@ def avaliar(perfil, alt, par):
         if _parar("vão entre linhas menor que o mínimo"):
             return None
     if not viga and zs_t[0] < par.get("z1_min_sem_viga", 0.0) - 1e-9:
-        if _parar("sem viga: 1.ª linha rasa demais"):
+        if _parar("sem viga de coroamento: 1.ª linha rasa demais"):
             return None                       # sem viga: 1.ª linha precisa de cobertura e longarina própria
-    na_viga = viga == 2                   # 1.ª linha ancorada na própria viga
+    na_viga = viga == 2                   # 1.ª linha ancorada na própria viga de coroamento
     z_abaixo = zs_t[1] if (viga == 2 and n > 1) else zs_t[0]
     if viga and (n > 1 or viga == 1) and z_abaixo < par.get("h_viga", 0.0) + par.get("folga_viga_linha1", 0.0) - 1e-9:
-        if _parar("1.ª linha sem espaço abaixo da viga"):
+        if _parar("1.ª linha sem espaço abaixo da viga de coroamento"):
             return None                       # abaixo da viga: espaço para a longarina e a cabeça do tirante
     if zs_t[-1] > H - par["vao_min_fundo"] + 1e-9:
         if _parar("última linha perto demais do fundo"):
@@ -162,7 +162,7 @@ def avaliar(perfil, alt, par):
     elif D > par["ficha_max"] + 1e-9:
         if _parar("ficha acima da máxima"):
             return None
-    # viga como apoio fixo no topo (1.ª linha abaixo da viga): o topo recebe a área de influência de 0 a z1/2
+    # viga de coroamento como apoio fixo no topo (1.ª linha abaixo da viga): o topo recebe a área de influência de 0 a z1/2
     topo_fixo = bool(viga) and not na_viga and par.get("viga_apoio") == "fixo"
     meio = [zs_t[0] / 2 if topo_fixo else 0.0] + [(zs_t[k] + zs_t[k + 1]) / 2 for k in range(n - 1)] + [(zs_t[-1] + H) / 2]
     R_topo = pap * zs_t[0] / 2 if topo_fixo else 0.0
@@ -301,7 +301,7 @@ def composicao(r, s_horiz, par):
          [f"Cordoalhas (com sobra de {br(P['sobra_cordoalha'])} m por cordoalha)", L_cord, "m", P["cordoalha_m"]]),
         ["Cabeça, placa, cunhas e protensão", n / s_horiz, "un", P["cabeca_protensao_un"]],
         ["Ensaio de recebimento", n / s_horiz, "un", P["ensaio_un"]],
-        [f"Longarina (viga de apoio), {n_long} linha(s)" + (" (a 1.ª linha fica na viga de coroamento)" if n_long < n else ""),
+        [f"Longarina, {n_long} linha(s)" + (" (a 1.ª linha fica na viga de coroamento)" if n_long < n else ""),
          float(n_long), "m", P["longarina_m"]],
         [f"Estacão D = {br(De * 100, 0)} cm a cada {br(se)} m, L = {br(r['H'] + r['D'])} m", L_est, "m", P["estaca_m"]],
         [f"Armadura adicional da estaca (M = {br(M_ref, 0)} kN·m; a mínima cobre {br(P['M_coberto_armadura_min'], 0)})",

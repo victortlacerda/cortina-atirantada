@@ -133,7 +133,7 @@ def vista_frontal(d, arquivo, trecho=None):
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
     ax.legend(handles=[Line2D([], [], marker="o", ls="", color=AZUL, ms=8, label="cabeça do tirante"),
-                       Patch(facecolor=LARANJA_CLARO, edgecolor=LARANJA, label="longarina (viga de apoio)"),
+                       Patch(facecolor=LARANJA_CLARO, edgecolor=LARANJA, label="longarina"),
                        Patch(facecolor=ROSA_CLARO, edgecolor=ROSA, label=f"estacão {br(De * 100, 0)} cm")],
               loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, fontsize=9, frameon=False)
     n_lin = len(d["tirantes"])
@@ -302,11 +302,15 @@ def grafico_viga(curvas, H, tirantes, arquivo, titulo=""):
     a1.set_ylabel("profundidade (m)")
     a1.set_xlabel("deslocamento horizontal (mm), + para a escavação")
     a2.set_xlabel("momento fletor (kN·m/m)")
-    a1.legend(fontsize=8)
-    a2.legend(fontsize=8)
+    from . import graficos as G
+    for a, i in ((a1, 2), (a2, 3)):
+        for k, cv in enumerate(curvas):
+            if cv[i] is not None:
+                G._marca_max(a, cv[i], cv[1], f"C{k}", "mm" if i == 2 else "kN·m/m", 1 if i == 2 else 0, dy=30 * k)
+        G._legenda_abaixo(a, fs=8, dy=-0.12)
     a1.text(0.02, H, " fundo", va="bottom", fontsize=8, color=CINZA, transform=a1.get_yaxis_transform())
     fig.suptitle(titulo, fontsize=10.5, x=0.02, ha="left")
     fig.tight_layout()
-    fig.savefig(arquivo, dpi=150)
+    fig.savefig(arquivo, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return str(arquivo)

@@ -2,7 +2,7 @@
 
 Fontes de cada curva (sempre escritas na legenda):
 - triagem (cálculo manual): diagrama aparente p_a, força T de projeto de cada linha, protensão;
-- viga sobre apoio elástico (viga.py): deslocamento, momento, cortante e pressões mobilizadas na situação final;
+- método da viga sobre apoio elástico (viga.py): deslocamento, momento, cortante e pressões mobilizadas na situação final;
 - PLAXIS 2D: deslocamento, momento, cortante e normal da placa, força nos tirantes por fase e recalque da superfície
   (lidos do Output, casos/<id>/resultados.json);
 - Slide: só FS (equilíbrio limite não calcula esforços nem deslocamentos).
@@ -80,7 +80,7 @@ def viga_detalhe(item, perfil, par):
 
 
 def normal_estaca(z, r, alt, forcas, p):
-    """N (kN, compressão +) por estaca ao longo da profundidade pela estática da triagem/viga: peso próprio do
+    """N (kN, compressão +) por estaca ao longo da profundidade pela estática da triagem e pelo método da viga sobre apoio elástico: peso próprio do
     concreto (γc · π·D²/4 · z) + componente vertical dos tirantes acima de z (T · sen α · s_estaca / s).
     Não conta o atrito lateral do solo na estaca (dá a compressão máxima na ponta)."""
     A = math.pi * p["D_estaca"] ** 2 / 4
@@ -114,9 +114,9 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
     fig, axs = plt.subplots(1, 4, figsize=(12, 6.2), sharey=True)
     if w:
         z = w["z"]
-        axs[0].plot(w["u_mm"], z, color=EF.CORES[0], lw=1.6, label="viga sobre apoio elástico")
-        axs[1].plot([m * se for m in w["M"]], z, color=EF.CORES[0], lw=1.6, label="viga sobre apoio elástico")
-        axs[2].plot([v * se for v in w["V"]], z, color=EF.CORES[0], lw=1.6, label="viga sobre apoio elástico")
+        axs[0].plot(w["u_mm"], z, color=EF.CORES[0], lw=1.6, label="método da viga sobre apoio elástico")
+        axs[1].plot([m * se for m in w["M"]], z, color=EF.CORES[0], lw=1.6, label="método da viga sobre apoio elástico")
+        axs[2].plot([v * se for v in w["V"]], z, color=EF.CORES[0], lw=1.6, label="método da viga sobre apoio elástico")
         axs[3].plot(normal_estaca(z, r, alt, w["forcas_tirantes"], p), z, color=EF.CORES[0], lw=1.6,
                     label="estática (peso + tirantes)")
     axs[1].axvline(r["M_estaca"], color=EF.CORES[3], lw=1, ls="--", label=f"triagem: M estimado {br(r['M_estaca'], 0)}")
@@ -141,8 +141,18 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
     axs[3].set_xlabel("normal (kN/estaca)\n+ compressão, − tração")
     axs[0].set_ylabel("profundidade (m)")
     _linhas_tirantes(axs, r, H, D)
+    if w:
+        _marca_max(axs[0], w["u_mm"], z, EF.CORES[0], "mm")
+        _marca_max(axs[1], [m * se for m in w["M"]], z, EF.CORES[0], "kN·m", 0)
+        _marca_max(axs[2], [v * se for v in w["V"]], z, EF.CORES[0], "kN", 0)
+        _marca_max(axs[3], normal_estaca(z, r, alt, w["forcas_tirantes"], p), z, EF.CORES[0], "kN", 0)
+    if fin:
+        _marca_max(axs[0], [-u * 1000 for u in pw["ux"]], zp, EF.CORES[1], "mm", dy=30)
+        for ax_, k_, f_ in ((axs[1], "M", 1), (axs[2], "Q", 1), (axs[3], "N", -1)):
+            if pw.get(k_):
+                _marca_max(ax_, [f_ * v * se for v in pw[k_]], zp, EF.CORES[1], "kN·m" if k_ == "M" else "kN", 0, dy=30)
     for x in axs:
-        x.legend(fontsize=7, loc="best")
+        _legenda_abaixo(x, dy=-0.2)
     fig.suptitle(f"Esforços na cortina por estaca (espaçamento entre estacas {br(se, 2)} m): {alt['id']}",
                  fontsize=10, x=0.01, ha="left")
     fig.tight_layout()
@@ -152,12 +162,12 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         txt = (f" Na ponta (z = {br(H + D, 2)} m), pela estática: compressão {br(Nz, 0)} kN por estaca "
                f"(peso {br(p['gamma_concreto'] * math.pi * p['D_estaca'] ** 2 / 4 * (H + D), 0)} kN + componente "
                "vertical dos tirantes); sem tração, porque os tirantes inclinados para baixo comprimem a estaca. "
-               f"Força horizontal máxima pela viga: {br(max(abs(v) for v in w['V']) * se, 0)} kN por estaca.")
+               f"Força horizontal máxima pelo método da viga sobre apoio elástico: {br(max(abs(v) for v in w['V']) * se, 0)} kN por estaca.")
     figs.append((_salvar(fig, pf / f"{pref}_esforcos_cortina.png"),
                  "Deslocamento horizontal, momento fletor, cortante (força horizontal) e normal ao longo da estaca. "
                  "Normal pela estática: N(z) = γc·A·z + Σ T·sen α·s_estaca/s dos tirantes acima de z, sem o atrito "
                  "lateral do solo." + txt,
-                 "viga sobre apoio elástico e estática (programa)" + ("; PLAXIS 2D (Output)" if fin else "")))
+                 "método da viga sobre apoio elástico e estática (programa)" + ("; PLAXIS 2D (Output)" if fin else "")))
 
     # 2. empuxos
     if w and w.get("pressoes"):
@@ -166,7 +176,7 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 6.2), sharey=True)
         a1.plot(pr["ativo_atras"], z, color=EF.VERMELHO, lw=1.2, ls="--", label="ativo de Rankine σ'a")
         a1.plot(pr["repouso_atras"], z, color=EF.CINZA, lw=1.0, ls=":", label="repouso K0·σ'v")
-        a1.plot(pr["atras"], z, color=EF.CORES[0], lw=1.8, label="mobilizado (viga sobre apoio elástico)")
+        a1.plot(pr["atras"], z, color=EF.CORES[0], lw=1.8, label="mobilizado (método da viga sobre apoio elástico)")
         a1.plot(pr["agua"], z, color=EF.AZUL, lw=1.0, ls="-.", label="água líquida (atrás − frente)")
         pap = r["p_aparente"]
         a1.plot([pap, pap, 0], [0, H, H], color=EF.CORES[3], lw=1.6,
@@ -181,28 +191,30 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         a2.plot([v for v in pr["repouso_frente"] if v is not None], zf, color=EF.CINZA, lw=1.0, ls=":",
                 label="repouso K0·σ'v")
         a2.plot([v for v in pr["frente"] if v is not None], zf, color=EF.CORES[0], lw=1.8,
-                label="mobilizado (viga sobre apoio elástico)")
+                label="mobilizado (método da viga sobre apoio elástico)")
         a2.set_xlabel("pressão horizontal na frente, abaixo do fundo (kPa)")
         a1.set_ylabel("profundidade (m)")
         _linhas_tirantes([a1, a2], r, H, D)
-        a1.legend(fontsize=7, loc="upper right")
-        a2.legend(fontsize=7, loc="upper right")
+        _marca_max(a1, pr["atras"], z, EF.CORES[0], "kPa")
+        _marca_max(a2, [v for v in pr["frente"] if v is not None], zf, EF.CORES[0], "kPa")
+        _legenda_abaixo(a1, dy=-0.12)
+        _legenda_abaixo(a2, dy=-0.12)
         fig.suptitle(f"Empuxos na situação final: {alt['id']}", fontsize=10, x=0.01, ha="left")
         fig.tight_layout()
         pt = [zz for zz, e in zip(z, pr["estado_frente"]) if e > 0]
         figs.append((_salvar(fig, pf / f"{pref}_empuxos.png"),
                      "Empuxos efetivos por metro de cortina. Atrás: ativo de Rankine, repouso, diagrama aparente da "
-                     "triagem (com a água) e a pressão mobilizada pela viga sobre apoio elástico; na frente (ficha): "
+                     "triagem (com a água) e a pressão mobilizada pelo método da viga sobre apoio elástico; na frente (ficha): "
                      "passivo, passivo reduzido e mobilizado."
                      + (f" O passivo foi atingido até {br(max(pt), 2)} m." if pt else " O passivo não foi atingido."),
-                     "Rankine (triagem) e viga sobre apoio elástico (programa)"))
+                     "Rankine (triagem) e método da viga sobre apoio elástico (programa)"))
 
     # 3. força nos tirantes
     nomes = [li["nome"] for li in r["linhas"]]
     series = [("triagem: T de projeto", [li["T"] for li in r["linhas"]], EF.CORES[3]),
               ("protensão (F_prot · T)", [li["protensao"] for li in r["linhas"]], EF.CINZA)]
     if w:
-        series.append(("viga sobre apoio elástico (final)", [w["forcas_tirantes"].get(n) or 0 for n in nomes], EF.CORES[0]))
+        series.append(("método da viga sobre apoio elástico (final)", [w["forcas_tirantes"].get(n) or 0 for n in nomes], EF.CORES[0]))
     if fin:
         series.append((f"PLAXIS: máximo das fases", [max([abs(f["tirantes"].get(n) or 0) for f in fases] or [0])
                                                    for n in nomes], EF.CORES[1]))
@@ -210,7 +222,8 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
     larg = 0.8 / len(series)
     for k, (rot, vals, cor) in enumerate(series):
         xs = [i + (k - (len(series) - 1) / 2) * larg for i in range(len(nomes))]
-        a1.bar(xs, vals, width=larg, color=cor, label=rot)
+        b_ = a1.bar(xs, vals, width=larg, color=cor, label=rot)
+        a1.bar_label(b_, labels=[br(v, 0) for v in vals], fontsize=6.5, padding=1)
     for i, li in enumerate(r["linhas"]):
         a1.plot([i - 0.45, i + 0.45], [li["T_adm_aco"]] * 2, color=EF.VERMELHO, lw=1.3)
         a1.plot([i - 0.45, i + 0.45], [li["T_adm_bulbo"]] * 2, color=EF.VERDE, lw=1.3, ls="--")
@@ -220,7 +233,7 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
     a1.set_xticklabels([f"{li['nome']}\nz = {br(li['z'], 1)} m" for li in r["linhas"]])
     a1.set_ylabel("força no tirante (kN)")
     a1.grid(True, axis="y")
-    a1.legend(fontsize=7)
+    _legenda_abaixo(a1, ncol=2, dy=-0.2)
     a1.set_title("Força em cada tirante", fontsize=9)
     if fases:
         for k, n in enumerate(nomes):
@@ -232,26 +245,35 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         a2.set_xticklabels([f["nome"] for f in fases], rotation=35, ha="right", fontsize=7)
         a2.set_ylabel("força (kN)")
         a2.set_title("PLAXIS: força nos tirantes por fase", fontsize=9)
-        a2.legend(fontsize=7)
+        for k, n in enumerate(nomes):
+            ys = [abs(f["tirantes"].get(n)) if f.get("tirantes", {}).get(n) is not None else None for f in fases]
+            if any(y is not None for y in ys):
+                i = max((i for i, y in enumerate(ys) if y is not None), key=lambda i: ys[i])
+                a2.plot([i], [ys[i]], "o", color=EF.CORES[k % len(EF.CORES)], ms=6, zorder=6)
+                a2.annotate(f"{n} máx {br(ys[i], 0)} kN", (i, ys[i]), xytext=(-6, 4 - 11 * k), textcoords="offset points",
+                            ha="right", fontsize=6.5, color=EF.CORES[k % len(EF.CORES)])
+        _legenda_abaixo(a2, ncol=3, dy=-0.35)
         a2.grid(True)
     else:
         comp = [(li["nome"], li["T"] * math.cos(a), li["T"] * math.sin(a)) for li in r["linhas"]]
         xs = range(len(comp))
-        a2.bar([x - 0.2 for x in xs], [c[1] for c in comp], width=0.4, color=EF.CORES[0], label="horizontal T·cos α")
-        a2.bar([x + 0.2 for x in xs], [c[2] for c in comp], width=0.4, color=EF.CORES[2], label="vertical T·sen α")
+        b1 = a2.bar([x - 0.2 for x in xs], [c[1] for c in comp], width=0.4, color=EF.CORES[0], label="horizontal T·cos α")
+        b2 = a2.bar([x + 0.2 for x in xs], [c[2] for c in comp], width=0.4, color=EF.CORES[2], label="vertical T·sen α")
+        a2.bar_label(b1, labels=[br(c[1], 0) for c in comp], fontsize=6.5, padding=1)
+        a2.bar_label(b2, labels=[br(c[2], 0) for c in comp], fontsize=6.5, padding=1)
         a2.set_xticks(list(xs))
         a2.set_xticklabels([c[0] for c in comp])
         a2.set_ylabel("componente da força de projeto (kN)")
         a2.set_title(f"Componentes de T (α = {br(alt['alfa'], 0)}°)", fontsize=9)
-        a2.legend(fontsize=7)
+        _legenda_abaixo(a2, ncol=2, dy=-0.2)
         a2.grid(True, axis="y")
     fig.tight_layout()
     figs.append((_salvar(fig, pf / f"{pref}_forcas_tirantes.png"),
-                 "Força em cada tirante: de projeto (triagem), protensão, final pela viga sobre apoio elástico"
+                 "Força em cada tirante: de projeto (triagem), protensão, final pelo método da viga sobre apoio elástico"
                  + (" e máximo do PLAXIS entre as fases" if fin else "") + ", com as capacidades admissíveis do aço "
                  "e do bulbo." + (" À direita, a força por fase no PLAXIS." if fases else
                                   " À direita, as componentes horizontal e vertical da força de projeto."),
-                 "triagem e viga sobre apoio elástico (programa)" + ("; PLAXIS 2D (Output)" if fin else "")))
+                 "triagem e método da viga sobre apoio elástico (programa)" + ("; PLAXIS 2D (Output)" if fin else "")))
 
     # 4. deslocamento e recalque
     if fin and fin.get("superficie"):
@@ -264,7 +286,8 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         a1.set_xlabel("distância da face (m)")
         a1.set_ylabel("u_y (mm): − recalque, + levantamento")
         a1.set_title("Recalque da superfície atrás da cortina", fontsize=9)
-        a1.legend(fontsize=7)
+        _marca_max(a1, s["x"], [u * 1000 for u in s["uy"]], EF.CORES[1], "mm", coord="x", perfil=False)
+        _legenda_abaixo(a1, dy=-0.18)
         a1.grid(True)
         for k, f in enumerate(fases):
             pw = f["parede"]
@@ -277,7 +300,11 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         a2.set_xlabel("deslocamento horizontal da estaca (mm)")
         a2.set_ylabel("profundidade (m)")
         a2.set_title("Deslocamento da estaca por fase (PLAXIS)", fontsize=9)
-        a2.legend(fontsize=6.5)
+        if fases:
+            k = len(fases) - 1
+            _marca_max(a2, [-u * 1000 for u in fases[-1]["parede"]["ux"]], [-y for y in fases[-1]["parede"]["y"]],
+                       EF.CORES[k % len(EF.CORES)], "mm")
+        _legenda_abaixo(a2, ncol=2, fs=6.5, dy=-0.18)
         a2.grid(True)
         fig.tight_layout()
         figs.append((_salvar(fig, pf / f"{pref}_recalque_deslocamento.png"),
@@ -285,7 +312,7 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
                      "da estaca em cada fase, com os limites dos critérios de aceitação.", "PLAXIS 2D (Output)"))
     elif w:
         fig, ax = plt.subplots(figsize=(5.5, 5.5))
-        ax.plot(w["u_mm"], w["z"], color=EF.CORES[0], lw=1.6, label="viga sobre apoio elástico")
+        ax.plot(w["u_mm"], w["z"], color=EF.CORES[0], lw=1.6, label="método da viga sobre apoio elástico")
         ax.axvline(p["delta_H_max_pct"] / 100 * H * 1000, color=EF.VERMELHO, ls="--", lw=1,
                    label=f"δ máximo admitido (δ/H = {br(p['delta_H_max_pct'], 2)} %)")
         ax.set_ylim(H + D + 0.2, -0.2)
@@ -294,12 +321,13 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         ax.set_xlabel("deslocamento horizontal (mm)")
         ax.set_ylabel("profundidade (m)")
         ax.grid(True)
-        ax.legend(fontsize=7)
+        _marca_max(ax, w["u_mm"], w["z"], EF.CORES[0], "mm")
+        _legenda_abaixo(ax, dy=-0.12)
         fig.tight_layout()
         figs.append((_salvar(fig, pf / f"{pref}_deslocamento.png"),
-                     "Deslocamento horizontal da estaca pela viga sobre apoio elástico, com o limite do critério. "
-                     "O recalque da superfície só é calculado no PLAXIS (o Slide e a viga sobre apoio elástico não "
-                     "dão deslocamento vertical do terreno).", "viga sobre apoio elástico (programa)"))
+                     "Deslocamento horizontal da estaca pelo método da viga sobre apoio elástico, com o limite do critério. "
+                     "O recalque da superfície só é calculado no PLAXIS (o Slide e o método da viga sobre apoio elástico não "
+                     "dão deslocamento vertical do terreno).", "método da viga sobre apoio elástico (programa)"))
     return figs
 
 
@@ -314,6 +342,40 @@ PARAMS = [("n_linhas", "linhas de tirantes", lambda x: x["alt"]["n_linhas"]),
           ("L_livre", "maior trecho livre (m)", lambda x: max(li["L_livre"] for li in x["manual"]["linhas"])),
           ("L_bulbo", "maior bulbo (m)", lambda x: max(li["L_bulbo"] for li in x["manual"]["linhas"])),
           ("custo", "custo (R$/m)", lambda x: x["manual"]["custo"]["total"])]
+
+
+def _legenda_abaixo(ax, ncol=1, fs=7, dy=-0.16):
+    """Legenda abaixo do gráfico, fora das curvas."""
+    h, l = ax.get_legend_handles_labels()
+    if h:
+        ax.legend(h, l, fontsize=fs, loc="upper center", bbox_to_anchor=(0.5, dy), ncol=ncol, frameon=False)
+
+
+def _marca_max(ax, xs, ys, cor, un, n=1, coord="z", nc=2, perfil=True, dy=0):
+    """Ponto no máximo (em valor absoluto) da curva, com o valor e a posição (z, ou x da superfície).
+    perfil=True: valor no eixo x e profundidade no eixo y; False: posição no eixo x e valor no eixo y."""
+    y0, y1 = sorted(ax.get_ylim()) if perfil else (-math.inf, math.inf)
+    pts = [(x, y) for x, y in zip(xs, ys) if x is not None and y is not None and (y0 <= y <= y1 if perfil else True)]
+    if not pts:
+        return
+    if perfil:
+        v, pos = max(((x, y) for x, y in pts), key=lambda t: abs(t[0]))
+        xy = (v, pos)
+        x0, x1 = ax.get_xlim()
+        dir_ = -1 if v > (x0 + x1) / 2 else 1
+    else:
+        pos, v = max(((x, y) for x, y in pts), key=lambda t: abs(t[1]))
+        xy = (pos, v)
+        x0, x1 = ax.get_xlim()
+        dir_ = -1 if pos > (x0 + x1) / 2 else 1
+    ax.plot(*xy, "o", color=cor, ms=5, zorder=6)
+    fy = ax.transAxes.inverted().transform(ax.transData.transform(xy))[1]   # 0 = base do gráfico, 1 = topo
+    acima = fy < 0.35                       # perto da base: texto para cima; senão, para baixo
+    oy = (8 + abs(dy)) if acima else -(8 + abs(dy))
+    ax.annotate(f"máx {br(v, n)} {un}\n{coord} = {br(pos, nc)} m", xy, xytext=(7 * dir_, oy),
+                textcoords="offset points", ha="left" if dir_ > 0 else "right", va="bottom" if acima else "top",
+                fontsize=7, color=cor,
+                bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=cor, lw=0.5, alpha=0.9), zorder=7)
 
 
 def _grade(n):
@@ -346,8 +408,8 @@ def fs_parametro(analisadas, por_id, p, arquivo, rot_prog):
         ax.set_xlabel(rot, fontsize=8.5)
         ax.set_ylabel(f"FS ({rot_prog})", fontsize=8.5)
         ax.grid(True)
-        if k == 0:
-            ax.legend(fontsize=7)
+    h_, l_ = axs[0][0].get_legend_handles_labels()
+    fig.legend(h_, l_, fontsize=7.5, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.04))
     for k in range(len(usados), nl * nc):
         axs[k // nc][k % nc].axis("off")
     fig.suptitle(f"FS × parâmetro variado: {len(pts)} cálculo(s) no {rot_prog}", fontsize=10, x=0.01, ha="left")
@@ -380,7 +442,7 @@ def triagem_parametro(itens, p, arquivo):
         xd = [x for x, d in zip(xs, dh) if d is not None]
         a2.scatter(xd, [d for d in dh if d is not None], s=6, color=EF.CORES[1], alpha=0.35)
         a2.axhline(p["delta_H_max_pct"], color=EF.VERMELHO, ls="--", lw=0.9)
-        a2.set_ylabel("δ/H (%) pela viga", fontsize=8.5)
+        a2.set_ylabel("δ/H (%) pelo método da viga\nsobre apoio elástico", fontsize=8.5)
         a2.set_xlabel(rot, fontsize=8.5)
         a2.grid(True)
     fig.suptitle(f"Triagem: margem mínima e δ/H × parâmetro variado ({len(ok)} combinações que fecham)",

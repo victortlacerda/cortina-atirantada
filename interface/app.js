@@ -197,7 +197,7 @@ function coletar() {
 // campos que só valem com certa opção (ex.: cordoalha × barra) somem quando não se aplicam
 function condicionais() {
   // em cadeia: um campo some quando o campo de que ele depende tem outro valor OU está escondido
-  // (ex.: 'sem viga' esconde 'viga como apoio' e, com ele, o vão da mola)
+  // (ex.: 'sem viga' esconde 'viga de coroamento como apoio' e, com ele, o vão da mola)
   for (let passo = 0; passo < 4; passo++) {
     for (const c of ESQ.campos) {
       if (!c.se) continue;
@@ -348,7 +348,7 @@ function corteSVG(p, ex) {
         s += `<polygon points="${xa},${ya} ${xa - 12},${ya - 7} ${xa - 12},${ya + 7}" fill="none" stroke="${VERM}" stroke-width="1.4"/>`;
       }
       s += `<line x1="${xa - 22}" y1="${ya - 9}" x2="${xa - 22}" y2="${ya + 9}" stroke="${VERM}" stroke-width="2"/>`;
-      s += `<text x="${xa - 26}" y="${ya - 12}" font-size="10" fill="${VERM}" text-anchor="end">${ap.startsWith("mola") ? "viga = mola" : "viga = apoio fixo"}</text>`;
+      s += `<text x="${xa - 26}" y="${ya - 12}" font-size="10" fill="${VERM}" text-anchor="end">${ap.startsWith("mola") ? "viga de coroamento = mola" : "viga de coroamento = apoio fixo"}</text>`;
     }
   }
   // tirantes

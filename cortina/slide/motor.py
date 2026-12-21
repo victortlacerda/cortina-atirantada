@@ -184,7 +184,7 @@ class MotorSlide:
                         "informação; Fellenius e Bishop simplificado só na busca circular, porque só valem para "
                         "círculo), busca circular (Grid Search + linha de foco) e não circular (Path Search + "
                         "Optimize); tirantes como Grouted Tieback e estaca como Micro Pile ou volume de concreto. "
-                        "O Slide não calcula deslocamento: o deslocamento mostrado é o da viga sobre apoio elástico.")
+                        "O Slide não calcula deslocamento: o deslocamento mostrado é o do método da viga sobre apoio elástico.")
     limitacoes = ["Slide: o equilíbrio limite não usa rigidez nem etapas construtivas e não enxerga a protensão.",
                   "Slide: superfícies que não chegam ao terreno atrás da cortina (lentes na face) não governam."]
 

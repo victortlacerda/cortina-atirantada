@@ -116,7 +116,7 @@ def C(k, g, rot, un, padrao, ajuda, tipo="num", prog="ambos", opcoes=None, minim
 
 def visivel(c, p, _prof=0):
     """Visível quando cada campo de que depende tem um dos valores pedidos E também está visível (cadeia: o vão da
-    viga como mola some quando a viga some, mesmo que 'mola' continue escolhido)."""
+    viga de coroamento como mola some quando a viga some, mesmo que 'mola' continue escolhido)."""
     for k, vs in (c.get("se") or {}).items():
         if p.get(k) not in vs:
             return False
@@ -135,7 +135,7 @@ CAMPOS = [
     C("cidade", "projeto", "Cidade", "", "", "Opcional. Rodapé da capa, com o mês e o ano.", "txt"),
     C("obs", "projeto", "Observações", "", "", "Opcional. Texto livre copiado na memória.", "txt"),
     C("memoria_tipo", "modo", "Memória de cálculo a gerar", "", "completa",
-      "completa: todas as contas passo a passo (triagem, empuxos, aço, bulbo, ficha, viga sobre apoio elástico, custo). "
+      "completa: todas as contas passo a passo (triagem, empuxos, aço, bulbo, ficha, método da viga sobre apoio elástico, custo). "
       "simplificada: só os dados de entrada, o quadro de decisão, a geometria e as verificações de cada solução, os "
       "gráficos de esforços e os prints principais do programa (pasta memoria_simplificada). As duas: gera as duas.",
       "opcao", opcoes=["completa", "simplificada", "completa e simplificada"]),
@@ -172,44 +172,50 @@ CAMPOS = [
       "1,2 basalto e diabásio; 1,0 granito e gnaisse; 0,9 calcário; 0,7 arenito. Entra no módulo de elasticidade do concreto."),
     C("gamma_concreto", "estaca", "Peso específico do concreto (w da Plate no PLAXIS) (Unit Weight do concreto no Slide)", "kN/m³", 25.0, "Peso da estaca (PLAXIS desconta o solo deslocado)."),
     C("viga_topo", "estaca", "Viga de coroamento no topo (Fixed-end anchor como mola no topo da Plate no PLAXIS)", "", "sem viga",
-      "Viga de concreto que une as cabeças das estacas. 'sem viga' (padrão): nada no topo; cada linha tem a sua "
-      "longarina e a 1.ª linha fica a pelo menos a profundidade mínima abaixo do topo. 'com viga': a viga entra no "
-      "custo e a 1.ª linha de tirantes fica na própria viga ou abaixo dela, em longarina própria (veja a opção "
-      "seguinte); a viga só ajuda no cálculo se for escolhida como mola ou apoio fixo em 'Viga como apoio'. "
-      "'comparar com e sem': gera as duas famílias e mostra lado a lado.", "opcao",
-      opcoes=["sem viga", "com viga", "comparar com e sem"]),
-    C("linha1_viga", "estaca", "Com viga: onde fica a 1.ª linha de tirantes", "", "comparar as duas",
-      "'na viga': a 1.ª linha é ancorada na própria viga de coroamento (z = h/2), sem longarina para ela. "
-      "'abaixo da viga': a 1.ª linha fica abaixo da viga, na sua própria longarina, nas profundidades da lista "
-      "'Profundidade da 1.ª linha' (só valem as que ficam pelo menos a folga abaixo do fundo da viga). "
-      "'comparar as duas': gera as duas famílias.", "opcao",
-      opcoes=["comparar as duas", "na viga", "abaixo da viga (longarina própria)"]),
-    C("b_viga", "estaca", "Largura da viga de coroamento", "m", 0.80, "Só com viga."),
-    C("h_viga", "estaca", "Altura da viga de coroamento", "m", 0.80, "Só com viga. A linha de tirantes na viga fica em z = h/2."),
-    C("folga_viga_linha1", "estaca", "Distância livre do fundo da viga à 1.ª linha (abaixo da viga)", "m", 0.50,
-      "Só com a 1.ª linha abaixo da viga: espaço mínimo entre o fundo da viga e o eixo da 1.ª linha, para a "
+      "Viga de concreto que une as cabeças das estacas. 'sem viga de coroamento' (padrão): nada no topo; cada linha "
+      "tem a sua longarina e a 1.ª linha fica a pelo menos a profundidade mínima abaixo do topo. 'com viga de "
+      "coroamento': a viga de coroamento entra no custo e a 1.ª linha de tirantes fica nela ou abaixo dela, em "
+      "longarina própria (veja a opção seguinte); a viga de coroamento só trava o topo no cálculo se for escolhida "
+      "como mola ou apoio fixo em 'Considerar a viga de coroamento como apoio no topo'. 'comparar com e sem': gera as "
+      "duas famílias e mostra lado a lado. Não confundir com o método da viga sobre apoio elástico, que é o cálculo "
+      "do deslocamento e do momento da estaca.", "opcao",
+      opcoes=["sem viga", "com viga", "comparar com e sem"],
+      rotulos={"sem viga": "sem viga de coroamento", "com viga": "com viga de coroamento",
+               "comparar com e sem": "comparar com e sem viga de coroamento"}),
+    C("linha1_viga", "estaca", "Com viga de coroamento: onde fica a 1.ª linha de tirantes", "", "comparar as duas",
+      "'na viga de coroamento': a 1.ª linha é ancorada na própria viga de coroamento (z = h/2), sem longarina para "
+      "ela. 'abaixo da viga de coroamento': a 1.ª linha fica abaixo dela, na sua própria longarina, nas "
+      "profundidades da lista 'Profundidade da 1.ª linha' (só valem as que ficam pelo menos a folga abaixo do fundo "
+      "da viga de coroamento). 'comparar as duas': gera as duas famílias.", "opcao",
+      opcoes=["comparar as duas", "na viga", "abaixo da viga (longarina própria)"],
+      rotulos={"na viga": "na viga de coroamento",
+               "abaixo da viga (longarina própria)": "abaixo da viga de coroamento (longarina própria)"}),
+    C("b_viga", "estaca", "Largura da viga de coroamento", "m", 0.80, "Só com viga de coroamento."),
+    C("h_viga", "estaca", "Altura da viga de coroamento", "m", 0.80, "Só com viga de coroamento. A linha de tirantes na viga de coroamento fica em z = h/2."),
+    C("folga_viga_linha1", "estaca", "Distância livre do fundo da viga de coroamento à 1.ª linha (abaixo dela)", "m", 0.50,
+      "Só com a 1.ª linha abaixo da viga de coroamento: espaço mínimo entre o fundo da viga de coroamento e o eixo da 1.ª linha, para a "
       "longarina e a cabeça do tirante. A 1.ª linha fica em z ≥ h_viga + esta distância.", minimo=0.0),
-    C("viga_apoio", "estaca", "Considerar a viga como apoio no topo?", "", "não considerar",
-      "O cálculo é por metro de cortina (deformação plana): no meio de uma cortina longa e reta a viga anda junto com "
+    C("viga_apoio", "estaca", "Considerar a viga de coroamento como apoio no topo?", "", "não considerar",
+      "O cálculo é por metro de cortina (deformação plana): no meio de uma cortina longa e reta a viga de coroamento anda junto com "
       "as estacas e não trava nada. Ela só trava o topo quando tem onde se apoiar: cantos da escavação, "
-      "contrafortes, estroncas ou a laje/estrutura. 'não considerar': a favor da segurança. 'mola': a viga vira uma "
-      "mola horizontal no topo, com a rigidez da viga vencendo o vão entre esses pontos (entradas abaixo). "
+      "contrafortes, estroncas ou a laje/estrutura. 'não considerar': a favor da segurança. 'mola': a viga de coroamento vira uma "
+      "mola horizontal no topo, com a rigidez dela vencendo o vão entre esses pontos (entradas abaixo). "
       "'apoio fixo': o topo não se desloca na horizontal (trechos curtos ou travados por estroncas/laje). "
-      "Vale só nas alternativas com viga.", "opcao",
+      "Vale só nas alternativas com viga de coroamento.", "opcao",
       opcoes=["não considerar", "mola (vão entre pontos travados)", "apoio fixo (topo travado)"]),
-    C("L_viga_vao", "estaca", "Viga como mola: vão entre pontos travados", "m", 10.0,
+    C("L_viga_vao", "estaca", "Viga de coroamento como mola: vão entre pontos travados", "m", 10.0,
       "Só com 'mola'. Distância entre os pontos que não se deslocam (cantos, contrafortes, estroncas). "
       "k = c · E·I / L⁴ por metro: cai com L⁴, então em vãos longos (> 20 m) a mola fica pequena.", minimo=0.5),
-    C("vinculo_viga", "estaca", "Viga como apoio: vinculação nos pontos travados", "", "biapoiada",
+    C("vinculo_viga", "estaca", "Viga de coroamento como apoio: vinculação nos pontos travados", "", "biapoiada",
       "biapoiada: k = 384·E·I / (5·L⁴) (flecha 5qL⁴/384EI, a favor da segurança). biengastada: k = 384·E·I / L⁴ "
       "(viga contínua nos cantos, mais rígida).", "opcao", opcoes=["biapoiada", "biengastada"]),
-    C("fator_I_viga", "estaca", "Viga como apoio: fator de redução da inércia (fissuração)", "", 0.5,
-      "Multiplica a inércia bruta da viga (I = h · b³ / 12, flexão no plano horizontal). 0,5 é usual para concreto "
+    C("fator_I_viga", "estaca", "Viga de coroamento como apoio: fator de redução da inércia (fissuração)", "", 0.5,
+      "Multiplica a inércia bruta da viga de coroamento (I = h · b³ / 12, flexão no plano horizontal). 0,5 é usual para concreto "
       "fissurado; 1,0 = seção bruta.", minimo=0.05, maximo=1.0),
-    C("k_viga_informado", "estaca", "Viga como apoio: rigidez informada (EA/L do Fixed-end anchor no PLAXIS) (opcional)", "kN/m/m", 0.0,
+    C("k_viga_informado", "estaca", "Viga de coroamento como apoio: rigidez informada (EA/L do Fixed-end anchor no PLAXIS) (opcional)", "kN/m/m", 0.0,
       "Só com 'mola'. Se você já tem a rigidez da mola do topo (de um modelo 3D, por exemplo), informe aqui; ela substitui o "
       "cálculo pelo vão. 0 = calcular pelo vão.", minimo=0.0),
-    C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga", "m", 1.0,
+    C("z1_min_sem_viga", "estaca", "Profundidade mínima da 1.ª linha sem viga de coroamento", "m", 1.0,
       "Sem viga de coroamento, a 1.ª linha precisa de cobertura de solo e de longarina própria."),
     C("M_Rd", "estaca", "Momento resistente de cálculo da estaca M_Rd (comparado ao M da Plate no PLAXIS)", "kN·m", 300.0,
       "Momento que a armadura da estaca resiste. Alternativas com momento maior são reprovadas. Use 0 para não verificar."),
@@ -277,10 +283,10 @@ CAMPOS = [
     C("escavar_abaixo", "regras", "Escavação abaixo de cada linha antes de instalá-la (fases do Staged construction no PLAXIS)", "m", 0.5,
       "Define as etapas construtivas do PLAXIS: escava até 0,5 m abaixo da linha, instala e protende, escava a próxima."),
     # 11. variar
-    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes. Com a 1.ª linha na viga, conta também a linha da viga.", "lista", opcoes=['1', '2', '3', '4', '5', '6'], livre=False),
+    C("v_n_linhas", "variar", "Número de linhas de tirantes", "", "1, 2, 3, 4", "Quantas linhas de tirantes. Com a 1.ª linha na viga de coroamento, conta também essa linha.", "lista", opcoes=['1', '2', '3', '4', '5', '6'], livre=False),
     C("v_z1", "variar", "Profundidade da 1.ª linha", "m", "1.5, 2.0, 2.5",
-      "Abaixo do topo da cortina. Com viga e uma linha na própria viga, é a profundidade da 1.ª linha abaixo da viga "
-      "(a da viga fica em z = h/2). Com viga, só valem as profundidades ≥ h_viga + distância livre.", "lista"),
+      "Abaixo do topo da cortina. Com viga de coroamento e uma linha nela, é a profundidade da 1.ª linha abaixo da viga "
+      "de coroamento (a da viga de coroamento fica em z = h/2). Com viga de coroamento, só valem as profundidades ≥ h_viga + distância livre.", "lista"),
     C("v_vao", "variar", "Vão vertical entre linhas", "m", "2.0, 2.5, 3.0, 3.5", "Distância vertical entre linhas consecutivas.", "lista"),
     C("v_s", "variar", "Espaçamento horizontal dos tirantes (Lspacing no PLAXIS) (Out-of-Plane Spacing do Grouted Tieback no Slide)", "m", "1.0, 2.0, 3.0",
       "Distância entre tirantes da mesma linha. Use múltiplos do espaçamento das estacas.", "lista", opcoes=['1.0', '2.0', '3.0', '4.0'], livre=True),
@@ -316,7 +322,7 @@ CAMPOS = [
       "cortina da aba Solução própria, sem otimizador. Abrir uma das abas 2 também troca o modo.", "opcao",
       opcoes=["otimizador", "solução própria"]),
     C("p_zs", "propria", "Profundidade de cada linha de tirantes (z, do topo)", "m", "2.0, 5.0",
-      "Uma profundidade por linha, de cima para baixo, separadas por vírgula. Com a 1.ª linha na própria viga, a "
+      "Uma profundidade por linha, de cima para baixo, separadas por vírgula. Com a 1.ª linha na própria viga de coroamento, a "
       "primeira é z = h_viga/2.", "lista"),
     C("p_s", "propria", "Espaçamento horizontal dos tirantes (Lspacing no PLAXIS) (Out-of-Plane Spacing do Grouted Tieback no Slide)", "m", 2.0, ""),
     C("p_alfa", "propria", "Inclinação dos tirantes (orientação do Node-to-node anchor no PLAXIS) (Orientation do Grouted Tieback no Slide)", "°", 15.0, "Abaixo da horizontal."),
@@ -336,12 +342,12 @@ CAMPOS = [
       "Preço por kg de barra; o peso por metro vem do catálogo.", se={"tirante_aco": ["barra", "comparar cordoalha e barra"]}),
     C("pr_cabeca_protensao_un", "precos", "Cabeça, placa, cunhas e protensão", "R$/tirante", 1500.0, ""),
     C("pr_ensaio_un", "precos", "Ensaio de recebimento", "R$/tirante", 500.0, ""),
-    C("pr_longarina_m", "precos", "Longarina (viga de apoio)", "R$/m por linha", 900.0, ""),
+    C("pr_longarina_m", "precos", "Longarina (perfil horizontal que apoia a cabeça dos tirantes)", "R$/m por linha", 900.0, ""),
     C("pr_estaca_m", "precos", "Estacão com armadura mínima", "R$/m de estaca", 600.0, ""),
     C("pr_M_coberto_armadura_min", "precos", "Momento coberto pela armadura mínima", "kN·m por estaca", 150.0,
       "Acima disso, a armadura adicional entra no custo."),
     C("pr_viga_topo_m", "precos", "Viga de coroamento (concreto, forma e aço)", "R$/m³", 2500.0,
-      "Custo por m³ de viga; por metro de cortina = b · h · preço."),
+      "Custo por m³ de viga de coroamento; por metro de cortina = b · h · preço."),
     C("pr_aco_kg", "precos", "Armadura adicional (CA-50)", "R$/kg", 9.0, ""),
     # 14. PLAXIS
     C("plaxis_porta", "plaxis", "Porta do servidor do PLAXIS Input", "", 10000, "Porta definida ao abrir o PLAXIS (padrão 10000).", "int", prog="plaxis"),
@@ -542,7 +548,7 @@ def erros_propria(b):
         e.append("solução própria: informe o q_s (método ou kPa)")
     elif _num_ou_none(q) is None and q not in ("minimo", "ortigao", "falconi", "costa_nunes"):
         e.append(f"solução própria: q_s '{q}' inválido (ortigao, falconi, costa_nunes, minimo ou kPa)")
-    for k, rot in (("viga_topo", "Viga de coroamento"), ("linha1_viga", "Posição da 1.ª linha com viga"),
+    for k, rot in (("viga_topo", "Viga de coroamento"), ("linha1_viga", "Posição da 1.ª linha com viga de coroamento"),
                    ("tirante_aco", "Aço do tirante")):
         c = _POR_CHAVE.get(k)
         if c and visivel(c, b) and str(b.get(k, "")).startswith("comparar"):
@@ -768,24 +774,24 @@ def derivados(p):
     Lv, kinf = p.get("L_viga_vao") or 0.0, p.get("k_viga_informado") or 0.0
     modo_v = p.get("viga_apoio", "não considerar")
     if modo_v.startswith("apoio fixo"):
-        add("k_viga", "Mola horizontal da viga no topo", 1e9, "kN/m/m",
-            "apoio fixo: topo travado na horizontal (rigidez muito grande, 10⁹ kN/m/m), só nas alternativas com viga")
+        add("k_viga", "Mola horizontal da viga de coroamento no topo", 1e9, "kN/m/m",
+            "apoio fixo: topo travado na horizontal (rigidez muito grande, 10⁹ kN/m/m), só nas alternativas com viga de coroamento")
     elif not modo_v.startswith("mola"):
-        add("k_viga", "Mola horizontal da viga no topo", 0.0, "kN/m/m",
-            "não considerada: a viga não trava o topo no cálculo (a favor da segurança)")
+        add("k_viga", "Mola horizontal da viga de coroamento no topo", 0.0, "kN/m/m",
+            "não considerada: a viga de coroamento não trava o topo no cálculo (a favor da segurança)")
     elif kinf > 0:
-        add("k_viga", "Mola horizontal da viga no topo", kinf, "kN/m/m", "informada pelo usuário")
+        add("k_viga", "Mola horizontal da viga de coroamento no topo", kinf, "kN/m/m", "informada pelo usuário")
     elif Lv > 0:
         Iv = p["h_viga"] * p["b_viga"] ** 3 / 12 * p.get("fator_I_viga", 0.5)
         EIv = Ecs * 1000 * Iv
         c_, txt = (384 / 5, "384/5") if p.get("vinculo_viga", "biapoiada") == "biapoiada" else (384.0, "384")
         kv = c_ * EIv / Lv ** 4
-        add("k_viga", "Mola horizontal da viga no topo", kv, "kN/m/m",
+        add("k_viga", "Mola horizontal da viga de coroamento no topo", kv, "kN/m/m",
             f"I = fator · h · b³ / 12 = {br(p.get('fator_I_viga', 0.5))} · {br(p['h_viga'])} · {br(p['b_viga'])}³ / 12 = "
-            f"{br(Iv, 5)} m⁴; E·I = {br(EIv, 0)} kN·m²; viga {p.get('vinculo_viga', 'biapoiada')} de vão L = {br(Lv)} m sob carga "
-            f"uniforme: k = {txt} · E·I / L⁴ = {br(kv, 0)} kN/m por metro de cortina (só nas alternativas com viga)")
+            f"{br(Iv, 5)} m⁴; E·I = {br(EIv, 0)} kN·m²; viga de coroamento {p.get('vinculo_viga', 'biapoiada')} de vão L = {br(Lv)} m sob carga "
+            f"uniforme: k = {txt} · E·I / L⁴ = {br(kv, 0)} kN/m por metro de cortina (só nas alternativas com viga de coroamento)")
     else:
-        add("k_viga", "Mola horizontal da viga no topo", 0.0, "kN/m/m", "vão não informado: mola não considerada")
+        add("k_viga", "Mola horizontal da viga de coroamento no topo", 0.0, "kN/m/m", "vão não informado: mola não considerada")
     g1 = p["camadas"][0]["gamma"]
     w = (p["gamma_concreto"] - g1) * A / se
     add("w_parede", "Peso da placa no PLAXIS (além do solo deslocado)", w, "kN/m/m",
@@ -851,7 +857,7 @@ def derivados(p):
     for c in cam:
         add(f"kh_{c['i']}", f"Coeficiente de reação horizontal: {c['nome']}", c["kh"], "kN/m³",
             f"Schmitt (1995): Eoed = E(1−ν)/((1+ν)(1−2ν)) = {br(c['Eoed'], 0)} kPa; "
-            f"k_h = 2,1 · Eoed^(4/3) / EI^(1/3) = {br(c['kh'], 0)} kN/m³ (viga sobre apoio elástico, estimativa do deslocamento)")
+            f"k_h = 2,1 · Eoed^(4/3) / EI^(1/3) = {br(c['kh'], 0)} kN/m³ (método da viga sobre apoio elástico, estimativa do deslocamento)")
     return out, d
 
 
@@ -912,7 +918,7 @@ def barras_para(p):
 
 def grade(p):
     """Listas a combinar. viga_topo: 0 = sem viga; 1 = com viga e a 1.ª linha abaixo dela, em longarina própria,
-    na profundidade z1; 2 = com viga e uma linha ancorada na própria viga (z = h/2), mais as demais a partir de z1
+    na profundidade z1; 2 = com viga e uma linha ancorada na própria viga de coroamento (z = h/2), mais as demais a partir de z1
     (n_linhas conta a linha da viga). Com viga, z1 precisa ficar a pelo menos h + folga do topo."""
     g = {k: list(p.get("v_" + k) or [1.0]) for k in CHAVES_VARIAR if k not in ("viga_topo", "aco")}
     if p.get("programa") == "slide":     # a protensão não entra no Slide: não multiplica alternativas iguais para ele

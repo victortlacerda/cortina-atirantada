@@ -1,4 +1,4 @@
-"""Deslocamento e momento da cortina por viga sobre apoio elástico-plástico (método do coeficiente de reação).
+"""Deslocamento e momento da cortina por método da viga sobre apoio elástico-plástico (método do coeficiente de reação).
 
 Estimativa rápida, feita para TODA alternativa (inclusive no Slide, que não calcula deslocamento):
 - estaca = viga de Euler-Bernoulli com EI por metro de cortina, do topo até a ponta (H + ficha);

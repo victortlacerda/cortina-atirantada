@@ -120,7 +120,7 @@ def plaxis(caso_dir: Path):
     _na(ax, caso.get("nivel_agua"))
     _sobrecarga(ax, caso.get("sobrecarga"))
     if caso.get("mola_topo"):
-        ax.text(-0.4, 0.2, f"mola da viga k = {br(caso['mola_topo'], 0)} kN/m/m", ha="right", fontsize=7.5)
+        ax.text(-0.4, 0.2, f"mola da viga de coroamento k = {br(caso['mola_topo'], 0)} kN/m/m", ha="right", fontsize=7.5)
     for et in caso["escavacao"]:
         ax.plot([xmin, 0], [et["cota"], et["cota"]], color="#606060", lw=0.5, ls=":")
     ax.set_aspect("equal")
@@ -181,7 +181,13 @@ def plaxis(caso_dir: Path):
         a1.set_ylabel("y (m)")
         a1.set_xlabel("deslocamento horizontal da estaca (mm), + para a escavação")
         a2.set_xlabel("momento fletor (kN·m/m)")
-        a1.legend(fontsize=7)
+        from . import graficos as G
+        k_, pw_ = len(sel) - 1, sel[-1]["parede"]
+        G._marca_max(a1, [-u * 1000 for u in pw_["ux"]], pw_["y"], EF.CORES[k_ % len(EF.CORES)], "mm", coord="y")
+        if pw_.get("M"):
+            G._marca_max(a2, pw_["M"], pw_["y"], EF.CORES[k_ % len(EF.CORES)], "kN·m/m", 0, coord="y")
+        h_, l_ = a1.get_legend_handles_labels()
+        fig.legend(h_, l_, fontsize=7, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.06))
         fig.tight_layout()
         figs.append((_salvar(fig, pf / "plaxis_deslocamento_momento_fases.png"),
                      "Deslocamento horizontal e momento fletor na estaca ao longo das fases (resultados do PLAXIS 2D)",
@@ -199,7 +205,15 @@ def plaxis(caso_dir: Path):
             ax.set_xticklabels([f["nome"] for f in fases], rotation=35, ha="right", fontsize=7)
             ax.set_ylabel("força no tirante (kN)")
             ax.grid(True)
-            ax.legend(fontsize=7)
+            for k, nm in enumerate(nomes):
+                ys = [abs(f["tirantes"].get(nm)) if f.get("tirantes", {}).get(nm) is not None else None for f in fases]
+                if any(y is not None for y in ys):
+                    i = max((i for i, y in enumerate(ys) if y is not None), key=lambda i: ys[i])
+                    ax.plot([i], [ys[i]], "o", color=EF.CORES[k % len(EF.CORES)], ms=6, zorder=6)
+                    ax.annotate(f"{nm} máx {br(ys[i], 0)} kN", (i, ys[i]), xytext=(-6, 4 - 11 * k),
+                                textcoords="offset points", ha="right", fontsize=6.5, color=EF.CORES[k % len(EF.CORES)])
+            from . import graficos as G
+            G._legenda_abaixo(ax, ncol=min(len(nomes), 6), dy=-0.38)
             fig.tight_layout()
             figs.append((_salvar(fig, pf / "plaxis_forcas_tirantes.png"),
                          "Força em cada tirante ao longo das fases (PLAXIS 2D)", "PLAXIS 2D, resultados lidos do Output"))
@@ -291,7 +305,7 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
                         label=f"{m['nome']}: FS = {br(m['FS'], 3)} ({m['classe']})")
                 k += 1
         if k:
-            ax.legend(loc="lower right", fontsize=7.5)
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), fontsize=7.5, frameon=False)
         ax.set_title(f"Superfície crítica, {NOMES_BUSCA.get(busca, busca)}", fontsize=9)
         figs.append((_salvar(fig, pf / f"slide_superficie_{busca}.png"),
                      f"Superfície crítica da {NOMES_BUSCA.get(busca, busca)} (Spencer e GLE/Morgenstern-Price) "

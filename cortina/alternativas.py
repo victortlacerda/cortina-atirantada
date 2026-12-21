@@ -2,7 +2,7 @@
 
 1. triagem(): todas as combinações das listas "Alternativas a estudar", cada uma dimensionada à mão
    (manual.avaliar). Descarta as que não fecham (bulbo maior que o máximo, ficha maior que a máxima...).
-2. deslocamento(): viga sobre apoio elástico em cada alternativa que fecha (estimativa de δ e M).
+2. deslocamento(): método da viga sobre apoio elástico em cada alternativa que fecha (estimativa de δ e M).
 3. selecionar(): fronteira de Pareto custo × robustez; leva ao programa a mais barata, a mais robusta,
    a melhor de cada número de linhas e outras espalhadas na fronteira.
 4. corrigir(): versões das reprovadas no programa (ficha e livre maiores, carga corrigida, mais linhas).
@@ -40,8 +40,9 @@ def ident(alt):
 def descrever(alt, r):
     lin = "; ".join(f"{li['nome']} z={li['z']:.1f} {li.get('aco_curto') or str(li['n_cord']) + 'φ'} "
                     f"Ll={li['L_livre']:.1f} Lb={li['L_bulbo']:.1f}" for li in r["linhas"])
-    vt = (("com viga (1.ª linha na viga), " if r.get("linha_na_viga") else "com viga (1.ª linha abaixo, em longarina), ")
-          if alt.get("viga_topo") else "sem viga, ")
+    vt = (("com viga de coroamento (1.ª linha na viga de coroamento), " if r.get("linha_na_viga")
+           else "com viga de coroamento (1.ª linha abaixo dela, em longarina), ")
+          if alt.get("viga_topo") else "sem viga de coroamento, ")
     vt += "barra, " if alt.get("aco") == "barra" else ""
     return re.sub(r"(\d)\.(\d)", r"\1,\2", vt + f"{int(alt['n_linhas'])} linha(s), s = {alt['s']:.1f} m, α = {alt['alfa']:.0f}°, q_s: {QS.rotulo(alt['qs'])}, "
             f"ficha {r['D']:.1f} m | {lin}")
@@ -90,7 +91,7 @@ def triagem(perfil, grade, par, log=print):
 
 
 def deslocamento(itens, perfil, par, kh, log=print, limite=4000, avanco=None):
-    """Viga sobre apoio elástico nas alternativas (as mais baratas primeiro, até `limite`).
+    """Método da método da viga sobre apoio elástico nas alternativas (as mais baratas primeiro, até `limite`).
     avanco(k, n, segundos): chamado a cada 50 alternativas, para o painel de progresso."""
     import time
     cache = {}
@@ -110,7 +111,7 @@ def deslocamento(itens, perfil, par, kh, log=print, limite=4000, avanco=None):
         if w:
             r["M_viga"] = w["M_max_estaca"]
     n = sum(1 for x in itens if x.get("viga"))
-    log(f"Deslocamento por viga sobre apoio elástico: {n} alternativa(s) ({len(cache)} geometrias diferentes).")
+    log(f"Deslocamento pelo método da viga sobre apoio elástico: {n} alternativa(s) ({len(cache)} geometrias diferentes).")
 
 
 def pareto(itens):

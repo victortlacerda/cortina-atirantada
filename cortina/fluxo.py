@@ -1,7 +1,6 @@
 """Fluxo completo de um projeto, igual para o PLAXIS e para o Slide:
 
-    entradas → valores adotados → triagem manual de todas as alternativas → deslocamento por viga sobre
-    apoio elástico → seleção (Pareto custo × robustez) → programa de cálculo (PLAXIS ou Slide) nas escolhidas
+    entradas → valores adotados → triagem manual de todas as alternativas → deslocamento pelo método da viga sobre apoio elástico → seleção (Pareto custo × robustez) → programa de cálculo (PLAXIS ou Slide) nas escolhidas
     → verificação → correção das reprovadas (rodada seguinte) → ranking → croquis → memória de cálculo.
 
 O "motor" (cortina/plaxis/motor.py ou cortina/slide/motor.py) só monta, calcula e lê um caso. Tudo o mais fica
@@ -65,14 +64,14 @@ def ler_json(caminho, padrao=None):
 
 def verificar(res, item, p, par):
     """Critérios comuns sobre o resultado normalizado de um motor. Usa o deslocamento do programa quando
-    ele existir (PLAXIS) e o da viga sobre apoio elástico quando não (Slide)."""
+    ele existir (PLAXIS) e o do método da viga sobre apoio elástico quando não (Slide)."""
     w = item.get("viga") or {}
     v = {"FS": res.get("FS"), "motivos": list(res.get("motivos") or []), "avisos": list(res.get("avisos") or [])}
-    v["delta_fonte"] = "programa" if res.get("delta_H_pct") is not None else "viga sobre apoio elástico"
+    v["delta_fonte"] = "programa" if res.get("delta_H_pct") is not None else "método da viga sobre apoio elástico"
     v["delta_H_pct"] = res.get("delta_H_pct") if res.get("delta_H_pct") is not None else w.get("delta_H_pct")
     v["u_max_mm"] = res.get("u_max_mm") if res.get("u_max_mm") is not None else w.get("u_max_mm")
     v["M_max"] = res.get("M_max") if res.get("M_max") is not None else w.get("M_max_estaca")
-    v["M_fonte"] = "programa" if res.get("M_max") is not None else "viga sobre apoio elástico"
+    v["M_fonte"] = "programa" if res.get("M_max") is not None else "método da viga sobre apoio elástico"
     v["recalque_mm"] = res.get("recalque_mm")
     v["levantamento_mm"] = res.get("levantamento_mm")
     v["tirantes"] = res.get("tirantes") or []
@@ -201,7 +200,7 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
     if not itens:
         raise ValueError("Nenhuma alternativa fecha no cálculo manual. Aumente as listas (linhas, vãos, espaçamentos), "
                          "o bulbo máximo ou a ficha máxima, e confira os parâmetros do solo.")
-    etapa("2. Deslocamento por viga sobre apoio elástico")
+    etapa("2. Deslocamento pelo método da viga sobre apoio elástico")
 
     def avanco(k, n, dt):
         falta = dt / k * (n - k)
@@ -340,15 +339,16 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
         if not x:
             return None
         if not x["alt"].get("viga_topo"):
-            return "sem viga"
-        return "com viga, 1.ª linha na viga" if x["manual"].get("linha_na_viga") else "com viga, 1.ª linha abaixo (longarina)"
+            return "sem viga de coroamento"
+        return ("com viga de coroamento, 1.ª linha na viga de coroamento" if x["manual"].get("linha_na_viga")
+                else "com viga de coroamento, 1.ª linha abaixo dela (longarina)")
 
     def fam_aco(i):
         x = por_id.get(i)
         return None if not x else ("barra" if x["alt"].get("aco") == "barra" else "cordoalha")
     esc, extras, _ = A.ranking_completo(linhas)
     familias = {}
-    for fn, nome in ((fam_viga, "viga"), (fam_aco, "aço")):
+    for fn, nome in ((fam_viga, "viga de coroamento"), (fam_aco, "aço")):
         if len({fn(l["id_alt"]) for l in linhas} - {None}) > 1:
             for f, v in A.ranking_completo(linhas, fn)[2].items():
                 familias[f"{nome}: {f}"] = v
@@ -469,7 +469,7 @@ def desenhar(p, esc, por_id, analisadas, pasta, log, perfil=None, par=None, iten
         if itens:
             a = G.triagem_parametro(itens, p, pf / "triagem_parametros.png")
             if a:
-                figs["|triagem_param"] = [(a, "Triagem: margem mínima (1,00 = limite) e δ/H da viga sobre apoio elástico "
+                figs["|triagem_param"] = [(a, "Triagem: margem mínima (1,00 = limite) e δ/H do método da viga sobre apoio elástico "
                                               "de cada combinação que fecha, em função de cada parâmetro variado.",
                                            "triagem (programa)")]
         if analisadas:
@@ -491,7 +491,7 @@ def desenhar(p, esc, por_id, analisadas, pasta, log, perfil=None, par=None, iten
             curvas = []
             w = item.get("viga")
             if w:
-                curvas.append(("viga sobre apoio elástico", w["z"], w["u_mm"], w["M"]))
+                curvas.append(("método da viga sobre apoio elástico", w["z"], w["u_mm"], w["M"]))
             for h in analisadas:
                 c = h["res"].get("curva")
                 if h["id_alt"] == ida and c:
@@ -552,7 +552,7 @@ def montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, past
             tab.append({"id": x["alt"]["id"], "id_alt": x["alt"]["id"], "variante": "triagem", "rodada": 0,
                         "descricao": x["descricao"], "custo": x["manual"]["custo"]["total"], "FS": None,
                         "delta_H_pct": w.get("delta_H_pct"), "u_max_mm": w.get("u_max_mm"),
-                        "delta_fonte": "viga sobre apoio elástico", "M_max": w.get("M_max_estaca"),
+                        "delta_fonte": "método da viga sobre apoio elástico", "M_max": w.get("M_max_estaca"),
                         "aprovado": None, "motivos": x["manual"]["motivos"]})
     return {"programa": programa, "nome": p["nome"], "pasta": rel(pasta), "combinacoes": total, "fecham": len(itens),
             "analisadas": tab, "escolhas": {k: {"id": v, "descricao": (por_id.get(v) or {}).get("descricao", "")}
