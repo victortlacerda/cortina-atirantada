@@ -10,7 +10,8 @@ Grava gráficos (legenda fora das curvas, máximo marcado com ponto e profundida
 em HTML, que abre no navegador.
 
 Uso:  interpretar_plaxis.py [projeto.p2dx] [--espacamento S] [--porta-input 10000] [--porta-output 10001]
-Sem projeto: usa o que está aberto no PLAXIS (Input em 10000 ou, se falhar, o Output em 10001).
+Sem projeto: usa o que está aberto no PLAXIS (Input em 10000 ou o Output em 10001). Se o PLAXIS estiver fechado
+(ou sem o servidor de scripts), pede o .p2dx e abre o PLAXIS Input com o servidor ligado.
 z = profundidade a partir do topo da parede. Placas do PLAXIS 2D são por metro; com --espacamento S
 (distância entre estacas, m) os valores também saem por estaca (× S).
 """
@@ -23,10 +24,12 @@ import getpass
 import html
 import math
 import os
+import secrets
 import sys
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+PLAXIS_EXE = r"C:\Program Files\Bentley\Plaxis2D\Plaxis2DXInput.exe"
 SITE_PLAXIS = r"C:\ProgramData\Seequent\PLAXIS Python Distribution V3\python\Lib\site-packages"
 LOG: list[str] = []
 
@@ -80,7 +83,7 @@ def br(x, n=1):
     return f"{x:,.{n}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def ler_senha(arg):
+def senha_salva(arg):
     if arg:
         p = Path(arg)
         return p.read_text(encoding="utf-8").strip() if p.exists() else arg
@@ -89,40 +92,130 @@ def ler_senha(arg):
     for p in (AQUI / "senha_plaxis.txt", AQUI.parent / "windows" / "senha_plaxis.txt"):
         if p.exists():
             return p.read_text(encoding="utf-8").strip()
-    return getpass.getpass("Senha do servidor de scripts do PLAXIS 2D: ")
+    return None
 
 
-# ------------------------------------------------------------------ conexão
-def conectar(args, senha):
-    """Devolve (g_i ou None, g_o, nome do projeto, pasta do projeto ou None)."""
-    from plxscripting.easy import new_server
-    g_i, projeto = None, args.projeto
+def porta_aberta(host, porta, espera=1.0):
+    import socket
     try:
-        s_i, g_i = new_server(args.host, args.porta_input, password=senha)
+        with socket.create_connection((host, porta), timeout=espera):
+            return True
+    except OSError:
+        return False
+
+
+AJUDA_SERVIDOR = """
+Para ligar o servidor de scripts no PLAXIS 2D Input aberto:
+  menu Expert > Configure remote scripting server > marque "Enable" (porta {porta}) e defina a senha.
+  A mesma senha deve estar em interpretador_plaxis\\senha_plaxis.txt (ou digite quando o interpretador pedir).
+Ou feche o PLAXIS e rode o interpretador de novo: ele abre o PLAXIS já com o servidor ligado."""
+
+
+def escolher_projeto():
+    """Janela para escolher o .p2dx (ou digitar o caminho, se não houver janela)."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        r = tk.Tk()
+        r.withdraw()
+        r.attributes("-topmost", True)
+        arq = filedialog.askopenfilename(title="Projeto do PLAXIS 2D já calculado",
+                                         filetypes=[("PLAXIS 2D", "*.p2dx"), ("Todos", "*.*")])
+        r.destroy()
+    except Exception:  # noqa: BLE001
+        arq = input("Caminho do projeto .p2dx: ").strip().strip('"')
+    if not arq:
+        raise SystemExit("Nenhum projeto escolhido.")
+    return arq
+
+
+def abrir_plaxis(args, senha):
+    """Abre o PLAXIS 2D Input com o servidor de scripts ligado (como o botão dos outros programas) e espera a porta."""
+    import subprocess
+    import time
+    exe = Path(args.plaxis_exe)
+    if not exe.exists():
+        raise SystemExit(f"Não achei o PLAXIS 2D Input em {exe}.\nIndique o executável com --plaxis-exe "
+                         "\"C:\\...\\Plaxis2DXInput.exe\" ou abra o PLAXIS e ligue o servidor de scripts." +
+                         AJUDA_SERVIDOR.format(porta=args.porta_input))
+    print(f"O PLAXIS 2D não está com o servidor de scripts ligado na porta {args.porta_input}.")
+    print(f"Abrindo {exe.name} com o servidor ligado (porta {args.porta_input})... pode levar até 2 minutos.")
+    cmd = [str(exe), f"--AppServerPort={args.porta_input}", f"--AppServerPassword={senha}"]
+    fl = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.Popen(cmd, creationflags=fl | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), close_fds=True)
+    except OSError:
+        subprocess.Popen(cmd, creationflags=fl, close_fds=True)
+    t0 = time.time()
+    while time.time() - t0 < args.espera:
+        if porta_aberta(args.host, args.porta_input):
+            time.sleep(3)  # a porta abre um pouco antes do servidor aceitar comandos
+            return
+        time.sleep(2)
+    raise SystemExit(f"O PLAXIS abriu mas a porta {args.porta_input} não respondeu em {args.espera} s "
+                     "(licença? janela de aviso aberta?)." + AJUDA_SERVIDOR.format(porta=args.porta_input))
+
+
+def novo_servidor(args, porta, senha, rotulo):
+    from plxscripting.easy import new_server
+    try:
+        return new_server(args.host, porta, password=senha)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        dica = ("A senha não confere com a do servidor de scripts do PLAXIS."
+                if any(k in msg.lower() for k in ("password", "senha", "decrypt", "unauthor", "401", "403", "invalid"))
+                else "O servidor de scripts respondeu com erro.")
+        raise SystemExit(f"Não consegui conversar com o PLAXIS {rotulo} na porta {porta}: {msg[:300]}\n{dica}" +
+                         AJUDA_SERVIDOR.format(porta=porta))
+
+
+def conectar(args):
+    """Acha o PLAXIS (Input aberto, Output aberto ou abre o Input) e devolve
+    (g_i ou None, g_o, nome do projeto, pasta do projeto ou None)."""
+    projeto = args.projeto
+    salva = senha_salva(args.senha)
+    in_ok = porta_aberta(args.host, args.porta_input)
+    out_ok = (not in_ok and not projeto) and porta_aberta(args.host, args.porta_output)
+    if in_ok or out_ok:
+        senha = salva or getpass.getpass("Senha do servidor de scripts do PLAXIS 2D (a que está em Expert > "
+                                         "Configure remote scripting server): ")
+    else:
+        senha = salva or secrets.token_hex(8)  # o próprio interpretador abre o PLAXIS com esta senha
+        if not projeto:
+            print("O PLAXIS 2D não está aberto com o servidor de scripts. Escolha o projeto já calculado.")
+            projeto = escolher_projeto()
+        abrir_plaxis(args, senha)
+        in_ok = True
+    g_i = g_o = None
+    if in_ok:
+        s_i, g_i = novo_servidor(args, args.porta_input, senha, "Input")
         if projeto:
             print(f"Abrindo {projeto} no PLAXIS Input...")
             tentar("abrir projeto", lambda: s_i.open(str(Path(projeto).resolve())))
         opcional("modo fases", lambda: g_i.gotostages())
-    except Exception as e:  # noqa: BLE001
-        if projeto:
-            raise SystemExit(f"Não consegui falar com o PLAXIS Input na porta {args.porta_input}: {e}\n"
-                             "Abra o PLAXIS 2D Input e ligue o servidor de scripts (Expert > Configure remote "
-                             "scripting server).")
-        print(f"(Input não respondeu na porta {args.porta_input}; tentando o Output na {args.porta_output})")
-        g_i = None
-    g_o = None
-    if g_i is not None:
-        fases = list(g_i.Phases)
+        try:
+            fases = list(g_i.Phases)
+        except Exception:  # noqa: BLE001
+            fases = []
+        if len(fases) < 2 and not projeto:
+            print("O PLAXIS Input está aberto, mas sem projeto com fases. Escolha o projeto já calculado.")
+            projeto = escolher_projeto()
+            tentar("abrir projeto", lambda: s_i.open(str(Path(projeto).resolve())))
+            opcional("modo fases", lambda: g_i.gotostages())
+            fases = list(g_i.Phases)
         calc = [f for f in fases[1:] if str(valor(getattr(f, "CalculationResult", ""))) in ("1", "OK", "True")]
+        if not calc:
+            print("Aviso: nenhuma fase aparece como calculada; vou tentar ler assim mesmo.")
         alvo = (calc or fases[1:] or fases)[-1]
+        print("Abrindo o PLAXIS Output...")
         porta = opcional("abrir Output", lambda: int(valor(g_i.view(alvo))))
         if porta:
-            _, g_o = new_server(args.host, porta, password=senha)
+            _, g_o = novo_servidor(args, porta, senha, "Output")
     if g_o is None:
-        try:
-            _, g_o = new_server(args.host, args.porta_output, password=senha)
-        except Exception as e:  # noqa: BLE001
-            raise SystemExit(f"Não consegui falar com o PLAXIS (Input {args.porta_input} / Output {args.porta_output}): {e}")
+        if not porta_aberta(args.host, args.porta_output):
+            raise SystemExit("Não consegui abrir o PLAXIS Output pelo Input, nem achar um Output aberto na porta "
+                             f"{args.porta_output}. Calcule o projeto e rode de novo.")
+        _, g_o = novo_servidor(args, args.porta_output, senha, "Output")
     nome = Path(projeto).stem if projeto else None
     if not nome:
         for fn in (lambda: valor(g_o.Project.Title), lambda: valor(g_i.Project.Title), lambda: valor(g_o.Project.Filename)):
@@ -722,6 +815,9 @@ def main(argv=None):
     ap.add_argument("--senha", help="senha do servidor de scripts ou arquivo .txt com ela")
     ap.add_argument("--pasta-saida")
     ap.add_argument("--plaxis-python", default=os.environ.get("PLAXIS_PYTHON", SITE_PLAXIS))
+    ap.add_argument("--plaxis-exe", default=os.environ.get("PLAXIS_EXE", PLAXIS_EXE),
+                    help="Plaxis2DXInput.exe, aberto com o servidor ligado se o PLAXIS estiver fechado")
+    ap.add_argument("--espera", type=int, default=150, help="segundos esperando o PLAXIS abrir")
     ap.add_argument("--nao-abrir", action="store_true", help="não abrir o resumo no navegador")
     args = ap.parse_args(argv)
     if args.plaxis_python and Path(args.plaxis_python).exists() and args.plaxis_python not in sys.path:
@@ -735,9 +831,8 @@ def main(argv=None):
     if s is None and sys.stdin.isatty():
         r = input("Espaçamento entre estacas em m (Enter = resultados só por metro de parede): ").strip().replace(",", ".")
         s = float(r) if r else None
-    senha = ler_senha(args.senha)
-    print("Conectando ao PLAXIS...")
-    g_i, g_o, nome, pasta_proj = conectar(args, senha)
+    print("Procurando o PLAXIS 2D...")
+    g_i, g_o, nome, pasta_proj = conectar(args)
     print(f"Projeto: {nome}. Lendo resultados:")
     dados = extrair(g_i, g_o)
     carimbo = dt.datetime.now().strftime("%Y%m%d_%H%M")

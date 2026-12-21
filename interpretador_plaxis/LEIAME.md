@@ -13,16 +13,20 @@ Os gráficos têm a legenda fora das curvas e o máximo marcado com ponto, valor
 
 ## Como usar
 
-1. Abra o projeto no PLAXIS 2D Input com o servidor de scripts ligado (porta 10000), ou arraste o `.p2dx` sobre o `.bat`.
+1. Não precisa preparar o PLAXIS. Se o PLAXIS 2D Input já estiver aberto com o servidor de scripts ligado
+   (porta 10000), ele usa o projeto aberto. Se estiver fechado ou sem o servidor, o interpretador pede o `.p2dx`
+   (ou use o arrastado sobre o `.bat`) e abre o PLAXIS Input sozinho, já com o servidor ligado.
 2. Dê dois cliques em `INTERPRETAR_PLAXIS.bat`. Ele pergunta o espaçamento entre estacas (Enter = só por metro).
 3. O resumo abre no navegador. A pasta de resultados fica ao lado do projeto (`<projeto>_resultados_<data>`) ou em
    `interpretador_plaxis\resultados`: `resumo.html`, os PNG dos gráficos e os CSV (`resumo_por_fase`, `perfis_parede`,
    `empuxos`, `tirantes`) que abrem no Excel.
 
-Senha do servidor de scripts: `senha_plaxis.txt` nesta pasta, `..\windows\senha_plaxis.txt`, a variável
-`PLAXIS_PASSWORD` ou digitada na hora. Se o Input não responder, ele tenta o Output aberto na porta 10001.
+Senha do servidor de scripts: só é pedida quando o servidor já está ligado (a do menu Expert > Configure remote
+scripting server). Pode ficar em `senha_plaxis.txt` nesta pasta, em `..\windows\senha_plaxis.txt` ou na variável
+`PLAXIS_PASSWORD`. Quando o interpretador abre o PLAXIS, ele mesmo define a senha. Sem Input, usa o Output aberto
+na porta 10001.
 
-Opções: `--espacamento 1.5`, `--porta-input`, `--porta-output`, `--pasta-saida`, `--plaxis-python` (pasta
+Opções: `--espacamento 1.5`, `--plaxis-exe` (padrão `C:\Program Files\Bentley\Plaxis2D\Plaxis2DXInput.exe`), `--espera`, `--porta-input`, `--porta-output`, `--pasta-saida`, `--plaxis-python` (pasta
 site-packages do Python do PLAXIS), `--nao-abrir`.
 
 ## Como ele acha cada coisa
