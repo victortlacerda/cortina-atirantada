@@ -505,7 +505,7 @@ def legenda_abaixo(ax, ncol=1, dy=-0.14, fs=7.5):
         ax.legend(h, l, fontsize=fs, loc="upper center", bbox_to_anchor=(0.5, dy), ncol=ncol, frameon=False)
 
 
-def marca_max(ax, xs, zs, un, n=1, cor="#d62728", extra=None, coord="z"):
+def marca_max(ax, xs, zs, un, n=1, cor="#d62728", extra=None, coord="z", rotulo="máx"):
     """Ponto no máximo |valor| da curva com o valor e a profundidade z (perfil: valor no x, z no y)."""
     pts = [(x, z) for x, z in zip(xs, zs) if x is not None and not math.isnan(x)]
     if not pts:
@@ -513,7 +513,7 @@ def marca_max(ax, xs, zs, un, n=1, cor="#d62728", extra=None, coord="z"):
     v, z = max(pts, key=lambda t: abs(t[0]))
     x0, x1 = ax.get_xlim()
     dir_ = -1 if v > (x0 + x1) / 2 else 1
-    txt = f"máx {br(v, n)} {un}" + (f"\n{extra}" if extra else "") + f"\n{coord} = {br(z, 2)} m"
+    txt = f"{rotulo} {br(v, n)} {un}" + (f"\n{extra}" if extra else "") + f"\n{coord} = {br(z, 2)} m"
     ax.plot(v, z, "o", color=cor, ms=6, zorder=6, mec="white", mew=0.6)
     ax.annotate(txt, (v, z), xytext=(9 * dir_, 4), textcoords="offset points", ha="left" if dir_ > 0 else "right",
                 va="center", fontsize=7.5, color=cor, zorder=7,
@@ -529,14 +529,16 @@ def eixo_prof(ax, H):
     ax.axvline(0, color="#404040", lw=0.6)
 
 
-def env(fases, chave, campo):
-    """(valor, z, fase) do máximo |valor| em todas as fases."""
+def env(fases, chave, campo, sinal=0):
+    """(valor, z, fase) do máximo em todas as fases: |valor| (sinal 0), maior positivo (+1) ou maior negativo (-1)."""
     best = None
     for reg in fases:
         p = reg.get(chave)
         if not p:
             continue
         for v, z in zip(p[campo], p["z"]):
+            if sinal and v * sinal <= 0:
+                continue
             if best is None or abs(v) > abs(best[0]):
                 best = (v, z, reg["nome"])
     return best
@@ -561,6 +563,13 @@ def figuras(dados, pasta, s):
                 ax.plot(reg["parede"][campo], reg["parede"]["z"], color=c, lw=1.4, label=reg["nome"])
         eixo_prof(ax, H)
         ax.set_xlabel(rot)
+        if campo == "Q":  # cortante: máximo positivo e máximo negativo
+            for sinal, cor, rot_s in ((1, "#1566d1", "positivo"), (-1, "#d62728", "negativo")):
+                e = env(fases, "parede", campo, sinal)
+                if e:
+                    marca_max(ax, [e[0]], [e[1]], un, cor=cor, rotulo=f"máx {rot_s}",
+                              extra=" ".join(filter(None, [por_est(e[0], un.split("/")[0]), e[2]])))
+            continue
         e = env(fases, "parede", campo)
         if e:
             marca_max(ax, [e[0]], [e[1]], un, extra=" ".join(filter(None, [por_est(e[0], un.split("/")[0]), e[2]])))
@@ -740,10 +749,11 @@ def envoltoria(dados, s):
     res = []
     for campo, rot, un in (("M", "Momento fletor", "kN·m/m"), ("Q", "Cortante = força horizontal na estaca", "kN/m"),
                            ("N", "Normal", "kN/m"), ("ux", "Deslocamento horizontal da parede", "mm")):
-        e = env(fases, "parede", campo)
-        if e:
-            est = f"{br(e[0] * s, 1)} {un.split('/')[0]}/estaca" if s and campo != "ux" else ""
-            res.append((rot, f"{br(e[0], 1)} {un}", est, br(e[1], 2), e[2]))
+        for sinal, suf in (((1, " (máximo positivo)"), (-1, " (máximo negativo)")) if campo == "Q" else ((0, ""),)):
+            e = env(fases, "parede", campo, sinal)
+            if e:
+                est = f"{br(e[0] * s, 1)} {un.split('/')[0]}/estaca" if s and campo != "ux" else ""
+                res.append((rot + suf, f"{br(e[0], 1)} {un}", est, br(e[1], 2), e[2]))
     for lado_k, rot in ((dados["interface_atras"], "atrás"), (None, "frente")):
         best = None
         for r in fases:
