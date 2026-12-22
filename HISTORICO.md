@@ -231,7 +231,7 @@ pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.
   máx(K0, Ka,h).
 - Modelos: Slide (contorno, regiões, cargas e grelha seguem o terreno), PLAXIS (regiões recortadas pelo terreno,
   carga em cada trecho, Gravity loading quando o terreno não é horizontal), GEO5 Slope Stability (terreno e
-  superfície inicial). GEO5 Sheeting Check: terreno ainda horizontal, com aviso.
+  superfície inicial) e GEO5 Sheeting Check (terreno de forma geral, como na cortina em balanço; não testado no GEO5 real).
 - Memória: terreno, ω equivalente e a conferência da cunha na seção 4; corte com o terreno; vista 3D de cada
   solução (estacas, trecho livre e bulbo, viga de coroamento).
 - Tela: figuras do terreno, corte com o terreno, cotas editáveis em verde (H, ficha, q, ω, h, a, b, α) e vista 3D
