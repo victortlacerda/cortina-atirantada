@@ -37,11 +37,12 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1, detalhe=False):
     for i, z in enumerate(zs):
         m = perfil.mat(min(z + 1e-6, L))
         ka, kp = perfil.K(m["phi"])
+        kat = perfil.ka_atras(m["phi"])           # atrás: com o ω equivalente do terreno
         k0 = 1 - math.sin(math.radians(m["phi"]))
         c = m["c"]
         sv = perfil.sv(z)
-        s0r[i] = k0 * sv
-        sar[i] = max(ka * sv - 2 * c * math.sqrt(ka), 0.0)
+        s0r[i] = max(k0, kat) * sv
+        sar[i] = max(kat * sv - 2 * c * math.sqrt(kat), 0.0)
         spr[i] = kp * sv + 2 * c * math.sqrt(kp)
         if z >= H - 1e-9:
             sve = perfil.sv_integral(H, z, "frente")

@@ -11,6 +11,7 @@ Um projeto é um dicionário {chave: valor} com as chaves de CAMPOS, mais duas t
 """
 from __future__ import annotations
 
+from . import terreno as T
 import copy
 import json
 import math
@@ -20,7 +21,7 @@ from pathlib import Path
 GRUPOS = [
     ("projeto", "1. Identificação", "Nome do projeto e do responsável. Vão para a capa da memória de cálculo."),
     ("geometria", "2. Escavação e sobrecarga",
-     "Altura escavada e sobrecarga no terreno atrás da cortina. O terreno é horizontal dos dois lados."),
+     "Altura escavada, terreno atrás da cortina (escolhido pela figura) e sobrecarga. O fundo da escavação é horizontal."),
     ("solo", "3. Camadas de solo",
      "Uma linha por camada, de cima para baixo, com os parâmetros efetivos. A última camada vai até o fundo do "
      "modelo. Se o módulo E ficar em branco, o programa estima E pelo N_SPT (Teixeira e Godoy, 1996) e mostra a conta. "
@@ -142,11 +143,35 @@ CAMPOS = [
     # 2. geometria
     C("H", "geometria", "Altura de escavação H (última fase do Staged construction no PLAXIS) (geometria do External Boundary no Slide)", "m", 8.0,
       "Desnível entre o terreno atrás da cortina e o fundo da escavação.", minimo=1.0, maximo=30.0),
+    C("terreno_tipo", "geometria", "Terreno atrás da cortina", "", T.HORIZONTAL,
+      "Escolha pela figura (passe o mouse para ver o nome). O terreno começa no topo da cortina; os campos do tipo "
+      "escolhido aparecem logo abaixo e, depois do último trecho, o terreno segue até o contorno do modelo. Entra no "
+      "cálculo manual (empuxo pelo ω equivalente na cunha ativa e conferência pela cunha de tentativa com o terreno real; tirante dentro do solo) e nos "
+      "modelos (geometria do Slide, do PLAXIS e do GEO5).", "opcao", opcoes=list(T.TIPOS)),
+    C("terreno_a", "geometria", "Distância horizontal do topo da cortina até o pé do talude a", "m", 2.0,
+      "Trecho horizontal entre a cortina e o início do talude.", minimo=0.0, se={"terreno_tipo": T.usa("terreno_a")}),
+    C("omega", "geometria", "Inclinação do talude atrás da cortina ω (com a horizontal)", "°", 20.0,
+      "Ângulo do talude com a horizontal. No tipo descendo e horizontal, é a inclinação da descida.",
+      minimo=0.5, maximo=60.0, se={"terreno_tipo": T.usa("omega")}),
+    C("h_omega", "geometria", "Altura do talude h", "m", 2.0,
+      "Desnível do talude (no tipo descendo e horizontal, quanto o terreno desce); depois dele o terreno fica "
+      "horizontal (ou vem a berma).", minimo=0.1, se={"terreno_tipo": T.usa("h_omega")}),
+    C("berma_b", "geometria", "Largura da berma b", "m", 2.0, "Largura horizontal da berma entre os dois taludes.",
+      minimo=0.1, se={"terreno_tipo": T.usa("berma_b")}),
+    C("omega2", "geometria", "Inclinação do segundo talude ω2", "°", 30.0, "Talude acima da berma.", minimo=0.5,
+      maximo=60.0, se={"terreno_tipo": T.usa("omega2")}),
+    C("h_omega2", "geometria", "Altura do segundo talude h2", "m", 2.0, "Desnível do talude acima da berma.",
+      minimo=0.1, se={"terreno_tipo": T.usa("h_omega2")}),
+    C("terreno_pts", "geometria", "Pontos do terreno (distância da cortina e cota, em m)", "", "3 0; 7 2; 12 2.5",
+      "Um ponto por par, separados por ponto e vírgula: distância horizontal a partir da cortina e cota em relação "
+      "ao topo da cortina (positiva acima). Ex.: 3 0; 7 2; 12 2,5. Depois do último ponto o terreno fica horizontal.",
+      "txt", se={"terreno_tipo": T.usa("terreno_pts")}),
     C("q", "geometria", "Sobrecarga no terreno q (Line load no PLAXIS) (Distributed Load no Slide)", "kPa", 10.0,
       "Carga vertical distribuída atrás da cortina (tráfego, edificação leve, canteiro). Use 0 se não houver.", minimo=0),
     C("q_x1", "geometria", "Início da sobrecarga (distância da face)", "m", 0.0,
       "Distância horizontal da face da cortina até o início da sobrecarga. No cálculo manual a sobrecarga é tratada "
-      "como uniforme e infinita (a favor da segurança); nos modelos numéricos ela vai de x1 a x2.", minimo=0),
+      "como uniforme e infinita (a favor da segurança); nos modelos numéricos ela vai de x1 a x2, sobre o terreno.",
+      minimo=0),
     C("q_x2", "geometria", "Fim da sobrecarga (distância da face)", "m", 30.0,
       "Distância horizontal da face até o fim da sobrecarga. Se passar do contorno do modelo, é cortada no contorno.", minimo=0),
     # 5. água
@@ -648,6 +673,9 @@ def normalizar(p):
             erros.append(f"{c['rot']}: valor inválido ({v!r})")
     if base.get("modo") == "solução própria":
         erros += erros_propria(base)
+    if "terreno_tipo" not in p:      # projetos de antes dos tipos de terreno: terreno horizontal
+        base["terreno_tipo"] = T.HORIZONTAL
+    erros += T.erros(base)
     cams = []
     for i, cm in enumerate(base.get("camadas") or [], 1):
         d = dict(cm)
@@ -672,6 +700,12 @@ def normalizar(p):
     if not cams:
         erros.append("informe pelo menos uma camada de solo")
     base["camadas"] = cams
+    if cams and not erros and base.get("H") and T.tipo_de(base) != T.HORIZONTAL:
+        from .perfil import Perfil
+        cu = Perfil(base).culmann_res
+        if cu and cu["sem_equilibrio"]:
+            erros.append("terreno: a cunha de tentativa não fecha (o terreno atrás da cortina é mais inclinado que o "
+                         "φ' médio até o contorno, o talude não para em pé sozinho). Reduza a inclinação do terreno")
     son = []
     for s in base.get("sondagem") or []:
         try:
@@ -849,10 +883,39 @@ def derivados(p):
     d["camadas"] = cam
     for c in cam:
         add(f"E_{c['i']}", f"E da camada {c['nome']}", c["E"] / 1000, "MPa", c["E_txt"])
+    from .perfil import omega_cunha, Perfil
+    oc = omega_cunha(p)
+    d["terreno"] = oc
+    if oc["tipo"] != T.HORIZONTAL:
+        add("omega_eq", "Inclinação equivalente do terreno na cunha ativa ω", oc["omega"], "°",
+            f"{oc['descricao']}. Cunha ativa de Rankine na superfície: b = H · tan(45° − φ'm/2) = {br(p['H'])} · "
+            f"tan(45° − {br(oc['phi_m'], 1)}°/2) = {br(oc['b'])} m (φ'm = média de φ' de 0 a H pela espessura). "
+            f"Cota do terreno em x = b: {br(oc['y_b'])} m; ω = atan({br(oc['y_b'])} / {br(oc['b'])}) = "
+            f"{br(oc['omega_bruto'], 1)}°" + (" → terreno descendo: ω = 0 no empuxo (a favor da segurança)"
+                                                if oc["omega_bruto"] < 0 else "")
+            + (f" → ω ≥ φ' mínimo ({br(oc['phi_min'], 1)}°): Rankine com talude não existe, usa Ka do terreno "
+               "horizontal e o empuxo vem da cunha de tentativa (linha abaixo)" if oc.get("rankine_invalido") else ""))
+    pf = Perfil(p)
+    cu = pf.culmann_res
+    if cu:
+        add("f_terreno", "Conferência do empuxo pela cunha de tentativa (terreno real)", cu["f"], "",
+            f"Coulomb/Culmann, parede lisa, φ'm = {br(cu['phi_m'], 1)}°, c'm = {br(cu['c_m'], 1)} kPa: maior empuxo "
+            f"no plano a θ = {br(cu['theta'], 1)}° (b = {br(cu['b'])} m na superfície): P'a,C = {br(cu['P'], 1)} kN/m "
+            f"contra P'a = {br(cu['Pa_rankine'], 1)} kN/m pelo Rankine acima. f = máx(1; P'a,C / P'a) = "
+            f"{br(cu['f'], 3)}" + (" → o diagrama de σ'a é multiplicado por f" if cu["f"] > 1 else
+                                   " → o Rankine já cobre (f = 1)"))
     for c in cam:
-        add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
-            f"Rankine: Ka = tan²(45 − φ/2) = {br(c['Ka'], 3)}; Kp = 1/Ka = {br(c['Kp'], 3)}; "
-            f"Jaky: K0 = 1 − sen φ = {br(c['K0'], 3)}")
+        if oc["omega"] > 0:
+            c["Ka"] = pf.ka_atras(c["phi"])
+            add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
+                f"Rankine com talude (ω = {br(oc['omega'], 1)}°): Ka = cos ω (cos ω − √(cos²ω − cos²φ)) / "
+                f"(cos ω + √(cos²ω − cos²φ)) e componente horizontal Ka,h = Ka · cos ω = {br(c['Ka'], 3)}; "
+                f"na frente (fundo horizontal): Kp = tan²(45 + φ/2) = {br(c['Kp'], 3)}; Jaky: K0 = 1 − sen φ = "
+                f"{br(c['K0'], 3)}")
+        else:
+            add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
+                f"Rankine: Ka = tan²(45 − φ/2) = {br(c['Ka'], 3)}; Kp = 1/Ka = {br(c['Kp'], 3)}; "
+                f"Jaky: K0 = 1 − sen φ = {br(c['K0'], 3)}")
     if p.get("programa") == "plaxis":
         for c in cam:
             add(f"psi_{c['i']}", f"Dilatancy angle ψ (PLAXIS): {c['nome']}", c["psi"], "°",

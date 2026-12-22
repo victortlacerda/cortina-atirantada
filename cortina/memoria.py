@@ -231,6 +231,28 @@ def secao_triagem_passos(doc, p, par, programa):
 
 def secao_tensoes(doc, perfil, p):
     doc.h(1, "4. Tensões e empuxos atrás da cortina")
+    tr = perfil.terreno
+    if not perfil.horizontal:
+        cu = perfil.culmann_res
+        doc.p(f"**Terreno atrás da cortina:** {tr['descricao']}.")
+        if tr["rankine_invalido"]:
+            doc.p(f"ω equivalente na cunha ativa = {br(max(tr['omega_bruto'], 0), 1)}° não é menor que o menor φ' "
+                  f"({br(tr['phi_min'], 1)}°): o Rankine com talude não existe para esse terreno. A parte de Rankine "
+                  "usa Ka do terreno horizontal e o empuxo vem da cunha de tentativa abaixo.")
+        elif tr["omega"] > 0:
+            doc.p(f"ω equivalente = inclinação média do terreno entre o topo da cortina e a largura da cunha ativa de "
+                  f"Rankine b = H · tan(45° − φ'm/2) = {br(tr['b'])} m: ω = atan({br(tr['y_b'])} / {br(tr['b'])}) = "
+                  f"**{br(tr['omega'], 1)}°**. Ka,h = Ka(ω) · cos ω (Rankine com talude), na tabela abaixo.")
+        else:
+            doc.p("Terreno descendo atrás da cortina: ω = 0 no Rankine (a favor da segurança).")
+        doc.p("**Conferência pela cunha de tentativa (Coulomb/Culmann) com o terreno real.** Para cada ângulo θ do "
+              "plano de ruptura saindo do pé da escavação, P(θ) = (W' + q·b)·tan(θ − φ'm) − c'm·L·cos φ'm / "
+              f"cos(θ − φ'm), com φ'm = {br(cu['phi_m'], 1)}° e c'm = {br(cu['c_m'], 1)} kPa (médias de 0 a H). "
+              f"Máximo em θ = {br(cu['theta'], 1)}°: cunha com b = {br(cu['b'])} m na superfície, L = {br(cu['L'])} m, "
+              f"W' = {br(cu['W'], 1)} kN/m, **P'a,C = {br(cu['P'], 1)} kN/m**, contra P'a = {br(cu['Pa_rankine'], 1)} "
+              f"kN/m pelo Rankine do item acima. Fator no diagrama de σ'a: f = máx(1; P'a,C / P'a) = "
+              f"**{br(cu['f'], 3)}**" + (" (o terreno real empurra mais; todos os σ'a abaixo já estão multiplicados)."
+                                         if cu["f"] > 1 else " (o Rankine já cobre a cunha)."))
     zs = sorted({0.0, p["H"]} | {c["z_base"] for c in perfil.camadas[:-1] if c["z_base"] < p["H"] + p["ficha_max"]}
                 | ({p["zw"]} if p["zw"] < p["H"] + p["ficha_max"] else set()))
     linhas = []
@@ -239,9 +261,9 @@ def secao_tensoes(doc, perfil, p):
             if zz < 0:
                 continue
             m = perfil.mat(zz)
-            ka, kp = perfil.K(m["phi"])
+            ka = perfil.ka_atras(m["phi"])
             sv = perfil.sv(z)
-            sa = max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0)
+            sa = perfil.f_terreno * max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0)
             linhas.append([br(z), m["nome"], br(ka, 3), br(sv, 1), br(sa, 1), br(perfil.u_atras(z), 1)])
     # sem repetidos
     vistos, tab = set(), []
@@ -758,7 +780,8 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
     doc.lista(["Os parâmetros do solo e os preços são do usuário; a memória mostra de onde saiu cada número adotado.",
                "O método da viga sobre apoio elástico analisa só a situação final; serve para comparar alternativas e para dar a "
                "ordem de grandeza do deslocamento" + (" (o Slide não calcula deslocamento)." if programa == "slide" else "."),
-               "O cálculo manual supõe camadas e NA horizontais e terreno horizontal dos dois lados."]
+               "O cálculo manual supõe camadas e NA horizontais e fundo da escavação horizontal; o terreno atrás da cortina "
+               "entra pelo ω equivalente (Rankine com talude), conferido pela cunha de tentativa com o terreno real."]
               + (["Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API "
                   "usada: confira o modelo salvo (.p2dx) na primeira rodada."] if programa == "plaxis" else [])
               + (motor.limitacoes if motor else []))

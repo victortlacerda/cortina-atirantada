@@ -118,8 +118,13 @@ def montar_caso(p, item, der, ident, pess=False):
                               "bs_mat": bs_mat}})
     q = p["q"]
     sob = {"x1": max(p["q_x1"], 0.0), "x2": min(p["q_x2"], xmax), "q": q} if q > 0 and p["q_x1"] < xmax else None
-    return {"id": ident, "descricao": item.get("descricao", ""), "H": H, "contorno": (xmin, ymin, xmax, 0.0),
-            "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "tirantes": tir,
+    from .. import terreno as TER
+    ter = [(xmin, -H), (0.0, -H), (0.0, 0.0)] + TER.perfil(p, 0.0, xmax)
+    ytop = max(y for _, y in ter)
+    yfoco = lambda x: _y_em(ter, x) - 0.5
+    xf = max(1.5 * H, Lh * 0.8, 10.0)
+    return {"id": ident, "descricao": item.get("descricao", ""), "H": H, "contorno": (xmin, ymin, xmax, ytop),
+            "terreno": ter, "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "tirantes": tir,
             "estaca": {"modelo": modelo, "topo": 0.0, "ponta": -(H + D), "x_eixo": p["D_estaca"] / 2, "largura": larg,
                        "V": der["V_estaca"], "sp": p["s_estaca"], "c_concreto": p["slide_concreto_c"],
                        "phi_concreto": p["slide_concreto_phi"], "gamma_concreto": p["gamma_concreto"]},
@@ -128,13 +133,22 @@ def montar_caso(p, item, der, ident, pess=False):
                        {"x": (p["slide_grelha_x1_H"], p["slide_grelha_x2_H"]),
                         "y": (p["slide_grelha_y1_H"], p["slide_grelha_y2_H"]),
                         "n": (p["slide_grelha_n"], p["slide_grelha_n"])}),
-            "foco": {"p1": (1.5, -0.5), "p2": (max(1.5 * H, Lh * 0.8, 10.0), -0.5), "tangente": False}}
+            "foco": {"p1": (1.5, yfoco(1.5)), "p2": (xf, yfoco(xf)), "tangente": False}}
+
+
+def _y_em(ter, x):
+    """Cota do terreno na abscissa x (interpolação linear na poligonal)."""
+    for (x0, y0), (x1, y1) in zip(ter, ter[1:]):
+        if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return ter[-1][1]
 
 
 # ---------------------------------------------------------------------- geometria
 def dominio(caso):
     xmin, ymin, xmax, ymax = caso["contorno"]
-    return box(xmin, ymin, xmax, ymax).difference(box(xmin, -caso["H"], 0.0, ymax))
+    ter = caso.get("terreno") or [(xmin, -caso["H"]), (0.0, -caso["H"]), (0.0, 0.0), (xmax, 0.0)]
+    return Polygon(ter + [(xmax, ymin), (xmin, ymin)])
 
 
 def regioes(caso):
@@ -237,17 +251,21 @@ def _na_indices(geo, pontos, caso, reg):
 def _cargas(geo, sob):
     if not sob:
         return [], []
-    ter = geo["terreno_pts"]
-    cortes = [sob["x1"]] + sorted(x for x, y in ter if abs(y) < 1e-9 and sob["x1"] + 1e-9 < x < sob["x2"] - 1e-9)
+    ter = sorted(geo["terreno_pts"])
+    lado = [(0.0, 0.0)] + [(x, y) for x, y in ter if x > 1e-9]      # terreno atrás da cortina (x > 0)
+    cortes = [sob["x1"]] + sorted({x for x, y in lado if sob["x1"] + 1e-9 < x < sob["x2"] - 1e-9})
     cortes.append(sob["x2"])
-    forcas = [{"tipo": 0, "x1": a, "y1": 0.0, "x2": b, "y2": 0.0, "ang": 270.0, "q": sob["q"]} for a, b in zip(cortes, cortes[1:])]
+    y = lambda x: _y_em(lado, x)
+    forcas = [{"tipo": 0, "x1": a, "y1": round(y(a), 6), "x2": b, "y2": round(y(b), 6), "ang": 270.0, "q": sob["q"]}
+              for a, b in zip(cortes, cortes[1:])]
     return forcas, [{"ini": 0, "fim": len(forcas) - 1, "q": sob["q"]}]
 
 
 def grelha_circular(caso):
     H = caso["H"]
     g = caso.get("grelha") or GRELHA
-    return (g["x"][0] * H, g["y"][0] * H, g["x"][1] * H, g["y"][1] * H, g["n"][0], g["n"][1])
+    dy = max(caso["contorno"][3], 0.0)         # terreno acima do topo da cortina: a grelha sobe junto
+    return (g["x"][0] * H, g["y"][0] * H + dy, g["x"][1] * H, g["y"][1] * H + dy, g["n"][0], g["n"][1])
 
 
 def gerar(caso, busca_nome, destino, reg: Registro | None = None):

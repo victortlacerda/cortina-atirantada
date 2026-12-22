@@ -116,6 +116,11 @@ def normalizar(res, p):
                                                                        " (passa abaixo da ponta da estaca)")
     else:
         out["FS"] = None
+    from .. import terreno as TER
+    if TER.tipo_de(p) != TER.HORIZONTAL:
+        out["avisos"].append(f"terreno atrás da cortina ({TER.descricao(p)}): entra no Slope Stability; no Sheeting "
+                             "Check o terreno ainda vai horizontal (o tipo de terreno do Sheeting Check não foi ligado), "
+                             "então o empuxo do GEO5 fica menor que o do cálculo manual")
     if caso.get("viga_coroamento"):
         out["avisos"].append("viga de coroamento com rigidez: não entra no modelo do GEO5 (a favor da segurança)")
     out["linhas_memoria"] = [

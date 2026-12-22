@@ -15,6 +15,8 @@ Dicionário neutro (unidades m, kN, kPa; profundidades positivas para baixo a pa
 from __future__ import annotations
 
 import math
+
+from . import terreno as TER
 from pathlib import Path
 
 AZUL = (21 / 255, 102 / 255, 209 / 255)
@@ -60,7 +62,17 @@ def dados_de_alternativa(p, item, titulo=None):
     return {"titulo": titulo or "", "H": H, "D": D, "D_estaca": p["D_estaca"], "s_estaca": p["s_estaca"],
             "q": p["q"], "zw": p["zw"] if p["zw"] < H + D + 3 else None, "camadas": camadas,
             "phi_cunha": r.get("phi_medio", camadas[0]["phi"]), "tirantes": tir,
-            "viga": (p["b_viga"], p["h_viga"]) if alt.get("viga_topo") else None}
+            "viga": (p["b_viga"], p["h_viga"]) if alt.get("viga_topo") else None,
+            "terreno": [(0.0, 0.0)] + TER.perfil(p, 0.0, 200.0), "terreno_txt": TER.descricao(p),
+            "vista3d": _vista3d(p, item)}
+
+
+def _vista3d(p, item):
+    from . import vista3d
+    try:
+        return vista3d.do_item(p, item)
+    except Exception:          # a vista 3D é só ilustração: sem ela os outros croquis seguem
+        return None
 
 
 # ------------------------------------------------------------------ vista frontal
@@ -154,18 +166,28 @@ def corte(d, arquivo):
     xmax = max(t["L_livre"] * math.cos(math.radians(t["alfa"])) + t["L_bulbo"] * math.cos(math.radians(t["alfa"]))
                for t in d["tirantes"]) + 2.0 if d["tirantes"] else 12.0
     xmin = -0.45 * H - 1.0
-    fig, ax = plt.subplots(figsize=(11, 11 * (zmax + 2) / (xmax - xmin + 1)))
+    from shapely.geometry import Polygon, box
+    ter = d.get("terreno") or [(0.0, 0.0), (xmax + 1, 0.0)]
+    yter = lambda x: next((y0 + (y1 - y0) * (x - x0) / (x1 - x0) for (x0, y0), (x1, y1) in zip(ter, ter[1:])
+                           if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0), ter[-1][1])
+    terz = [(x, -y) for x, y in ter if x < xmax + 1] + [(xmax + 1, -yter(xmax + 1))]
+    ztop = min(0.0, min(z for _, z in terz))
+    fig, ax = plt.subplots(figsize=(11, 11 * (zmax + 2 - ztop) / (xmax - xmin + 1)))
     ax.set_xlim(xmin, xmax + 1)
-    ax.set_ylim(zmax, -2.2)
+    ax.set_ylim(zmax, ztop - 2.2)
     ax.set_aspect("equal")
     ax.axis("off")
-    # camadas (lado contido e abaixo do fundo do lado escavado)
+    solo = Polygon(terz + [(xmax + 1, zmax), (0.0, zmax)])
+    # camadas (lado contido, recortado pelo terreno, e abaixo do fundo do lado escavado)
     for i, c in enumerate(d["camadas"]):
         zt, zb = c["z_topo"], min(c["z_base"], zmax)
         if zt >= zmax:
             continue
         cor = CORES_CAMADAS[i % len(CORES_CAMADAS)]
-        ax.add_patch(plt.Rectangle((0, zt), xmax + 1, zb - zt, color=cor, zorder=0))
+        pedaco = solo.intersection(box(0.0, ztop - 1 if i == 0 else zt, xmax + 1, zb))
+        for pol in getattr(pedaco, "geoms", [pedaco]):
+            if pol.geom_type == "Polygon" and pol.area > 1e-9:
+                ax.add_patch(plt.Polygon(list(pol.exterior.coords), closed=True, color=cor, zorder=0))
         if zb > H:
             ax.add_patch(plt.Rectangle((xmin, max(zt, H)), -xmin, zb - max(zt, H), color=cor, zorder=0))
         # nome no pé da camada, longe das pontas dos tirantes
@@ -179,8 +201,9 @@ def corte(d, arquivo):
     # sobrecarga
     if d.get("q"):
         for x in range(1, int(xmax) + 1, 2):
-            ax.annotate("", (x, 0), (x, -1.0), arrowprops=dict(arrowstyle="->", color=CINZA, lw=0.8))
-        ax.text(xmax / 2, -1.25, f"sobrecarga q = {br(d['q'], 0)} kPa", ha="center", fontsize=8.5)
+            z0 = -yter(x)
+            ax.annotate("", (x, z0), (x, z0 - 1.0), arrowprops=dict(arrowstyle="->", color=CINZA, lw=0.8))
+        ax.text(xmax / 2, -yter(xmax / 2) - 1.25, f"sobrecarga q = {br(d['q'], 0)} kPa", ha="center", fontsize=8.5)
     # cunha ativa (do pé da escavação) e passiva (até a ponta)
     th = math.radians(45 + d["phi_cunha"] / 2)
     ax.fill([0, H / math.tan(th), 0], [H, 0, 0], color=VERMELHO, alpha=0.10, zorder=1)
@@ -212,7 +235,10 @@ def corte(d, arquivo):
         ax.text(-0.5, t["z"], f"{t['nome']} −{br(t['z'])}", ha="right", va="center", fontsize=8.5, fontweight="bold")
     # escavação, cotas
     ax.plot([xmin, 0], [H, H], color=CINZA, lw=1.2)
-    ax.plot([0, xmax + 1], [0, 0], color=CINZA, lw=1.2)
+    ax.plot([x for x, _ in terz], [z for _, z in terz], color=CINZA, lw=1.2)
+    if any(abs(z) > 1e-9 for _, z in terz):
+        ax.text(xmax + 0.8, min(z for _, z in terz) - 0.3, "terreno: " + d.get("terreno_txt", ""), ha="right",
+                va="bottom", fontsize=8, color="#5b4a2f")
     xc = xmin + 0.5
     for a, b, txt in ((0, H, f"H = {br(H)} m"), (H, H + D, f"ficha {br(D)} m")):
         ax.annotate("", (xc, a), (xc, b), arrowprops=dict(arrowstyle="<->", color=CINZA, lw=0.8))
@@ -281,7 +307,18 @@ def desenhar_todos(d, pasta, prefixo="croqui"):
          "Corte transversal em escala: camadas, NA, zonas ativa e passiva, trecho livre e bulbo de cada tirante."),
         (tirantes_eixo(d, pasta / f"{prefixo}_tirantes.png"),
          "Tirantes ao longo do eixo: cunha ativa, folga, comprimento mínimo, livre adotado e bulbo."),
-    ]
+    ] + _fig3d(d, pasta, prefixo)
+
+
+def _fig3d(d, pasta, prefixo):
+    if not d.get("vista3d"):
+        return []
+    from . import vista3d
+    m = d["vista3d"]
+    arq = vista3d.figura(m, pasta / f"{prefixo}_3d.png")
+    return [(arq, f"Vista 3D de um trecho com {m['colunas']} tirantes por linha (s = {br(m['espacamento'])} m): terreno, "
+                  "camadas, estacas (rosa, até a ponta), trecho livre (preto) e bulbo (azul) dos tirantes"
+                  + (" e viga de coroamento (cinza)" if m.get("viga") else "") + ".")]
 
 
 def grafico_viga(curvas, H, tirantes, arquivo, titulo=""):

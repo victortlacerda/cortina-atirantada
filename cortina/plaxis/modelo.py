@@ -71,7 +71,14 @@ def montar_caso(p, item, derivados, modelo_solo, ident):
             unidas.append(e)
     q = p["q"]
     sob = {"x1": max(p["q_x1"], 0.0), "x2": min(p["q_x2"], xmax), "q": q} if q > 0 and p["q_x1"] < xmax else None
+    from .. import terreno as TER
+    tras = [(0.0, 0.0)] + TER.perfil(p, 0.0, xmax)
+    ytop = max(0.0, max(y for _, y in tras))
+    cont = (xmin, ymin, xmax, round(ytop, 3))
+    if cams:
+        cams[0]["y_topo"] = max(cams[0]["y_topo"], ytop)
     return {"id": ident, "descricao": item.get("descricao", ""), "modelo_solo": modelo_solo, "contorno": cont,
+            "terreno_tras": tras, "terreno_horizontal": all(abs(y) < 1e-9 for _, y in tras),
             "camadas": cams, "nivel_agua": na, "sobrecarga": sob, "escavacao": unidas, "tirantes": tir, "H": H,
             "parede": {"x": 0.0, "topo": 0.0, "ponta": -(H + r["D"])},
             "mola_topo": (derivados.get("k_viga") or None) if alt.get("viga_topo") else None,
@@ -103,16 +110,37 @@ def regioes(caso):
                 out.append((c["chave"], s, i))
         return out
 
-    topo = ymax
+    topo = 0.0             # lado escavado: terreno inicial na cota do topo da cortina
     for k, et in enumerate(caso["escavacao"]):
         for mat, s, i in pedacos(topo, et["cota"]):
             regs.append({"material": mat, "pts": [(xmin, s), (0.0, s), (0.0, i), (xmin, i)], "escavacao": k})
         topo = et["cota"]
     for mat, s, i in pedacos(topo, ymin):
         regs.append({"material": mat, "pts": [(xmin, s), (0.0, s), (0.0, i), (xmin, i)]})
-    for mat, s, i in pedacos(ymax, ymin):
-        regs.append({"material": mat, "pts": [(0.0, s), (xmax, s), (xmax, i), (0.0, i)]})
+    tras = caso.get("terreno_tras") or [(0.0, 0.0), (xmax, 0.0)]
+    if all(abs(y) < 1e-9 for _, y in tras):
+        for mat, s, i in pedacos(0.0, ymin):
+            regs.append({"material": mat, "pts": [(0.0, s), (xmax, s), (xmax, i), (0.0, i)]})
+        return regs
+    # terreno qualquer atrás da cortina: cada camada é a faixa horizontal recortada pelo terreno
+    from shapely.geometry import Polygon, box
+    lado = Polygon(tras + [(xmax, ymin), (0.0, ymin)])
+    for c in cams:
+        topo_c = c["y_topo"] if c is not cams[0] else max(ymax, c["y_topo"]) + 1.0
+        pedaco = lado.intersection(box(0.0, c["y_base"], xmax, topo_c))
+        for pol in getattr(pedaco, "geoms", [pedaco]):
+            if pol.geom_type == "Polygon" and pol.area > 1e-6:
+                pts = [(round(x, 6), round(y, 6)) for x, y in pol.exterior.coords[:-1]]
+                regs.append({"material": c["chave"], "pts": pts})
     return regs
+
+
+def y_terreno(tras, x):
+    """Cota do terreno atrás da cortina na abscissa x."""
+    for (x0, y0), (x1, y1) in zip(tras, tras[1:]):
+        if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return tras[-1][1]
 
 
 # ---------------------------------------------------------------------- modelo
@@ -271,11 +299,15 @@ class CortinaPlaxis:
         self.nomes["tirantes"] = {k: {"ancora": nome_de(a), "bulbo": nome_de(e)} for k, (a, e) in self.tirantes.items()}
 
         sc = caso.get("sobrecarga")
-        self.carga = None
-        if sc and sc["q"]:
-            self.carga = achar(g.lineload((sc["x1"], ymax), (sc["x2"], ymax)), "LineLoad")
-            tentar(log, "qy da sobrecarga", lambda: definir(log, self.carga, "qy_start", -sc["q"], ("qy_start_ref", "qy")))
-            self.nomes["sobrecarga"] = nome_de(self.carga)
+        self.cargas = []
+        if sc and sc["q"]:      # uma carga por trecho do terreno entre x1 e x2, sobre o terreno
+            tras = caso.get("terreno_tras") or [(0.0, 0.0), (xmax, 0.0)]
+            xs = [sc["x1"]] + sorted({x for x, _ in tras if sc["x1"] + 1e-6 < x < sc["x2"] - 1e-6}) + [sc["x2"]]
+            for a_, b_ in zip(xs, xs[1:]):
+                c_ = achar(g.lineload((a_, y_terreno(tras, a_)), (b_, y_terreno(tras, b_))), "LineLoad")
+                tentar(log, "qy da sobrecarga", lambda c_=c_: definir(log, c_, "qy_start", -sc["q"], ("qy_start_ref", "qy")))
+                self.cargas.append(c_)
+            self.nomes["sobrecarga"] = [nome_de(c_) for c_ in self.cargas]
 
         wl = None
         if caso.get("nivel_agua"):
@@ -289,7 +321,11 @@ class CortinaPlaxis:
 
         g.gotostages()
         fi = g.InitialPhase
-        definir(log, fi, "DeformCalcType", "K0 procedure", ("CalculationType",))
+        # K0 procedure só vale com terreno e camadas horizontais (manual do PLAXIS); com terreno inclinado atrás da
+        # cortina, as tensões iniciais saem do peso próprio (Gravity loading)
+        tipo_ini = "K0 procedure" if caso.get("terreno_horizontal", True) else "Gravity loading"
+        self.nomes["fase_inicial"] = tipo_ini
+        definir(log, fi, "DeformCalcType", tipo_ini, ("CalculationType",))
 
         def _ativar_solos():   # validado no 2024.2: clusters criados por script nascem inativos
             solos = list(g.Soils)
@@ -324,8 +360,8 @@ class CortinaPlaxis:
             ativar(log, g, self.mola_topo, f, "viga de coroamento (mola no topo)")
         for i in self.interfaces:
             opcional(log, "ativar interface", lambda i=i: ativar(log, g, i, f))
-        if self.carga is not None:
-            ativar(log, g, self.carga, f, "sobrecarga")
+        for c_ in self.cargas:
+            ativar(log, g, c_, f, "sobrecarga")
         tir = {t["nome"]: t for t in caso["tirantes"]}
         n = 2
         for k, et in enumerate(caso["escavacao"]):

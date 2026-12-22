@@ -122,3 +122,22 @@ body.modo-propria .so-otimizador { display: none; }
 body:not(.modo-propria) .so-propria { display: none; }
 #croqui-corte svg, #croqui-frente svg { width: 100%; height: auto; }
 #opcoes-calcular { margin: 6px 0 12px; }
+
+/* tipos de terreno por figura (terrenos.js) */
+.terrenos { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.terrenos button.terreno { padding: 2px; background: #eee; border: 1px solid #bbb; border-radius: 3px; cursor: pointer; line-height: 0; }
+.terrenos button.terreno.ativa { background: #cfe3ff; border-color: #1566d1; box-shadow: 0 0 0 1px #1566d1; }
+.terreno-nome { font-size: 12px; color: #333; margin-bottom: 2px; }
+#croqui-3d { user-select: none; }
+
+/* cotas editáveis no croqui (cotas.js) */
+.cotas-camada { position: absolute; inset: 0; pointer-events: none; }
+.cota { position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: 1px; white-space: nowrap;
+  font: 11px "Times New Roman", serif; color: #1b8a2e; background: rgba(255,255,255,0.9); border: 1px dashed #1b8a2e;
+  border-radius: 2px; padding: 0 2px; line-height: 15px; }
+.cota::before { content: attr(data-rot); }
+.cota::after { content: attr(data-un); margin-left: 1px; }
+.cota input { border: none; background: transparent; font: inherit; color: #0b5d1e; font-weight: bold; padding: 0; width: auto;
+  min-width: 2ch; text-align: center; outline: none; }
+.cota:focus-within { border-style: solid; background: #fff; box-shadow: 0 0 0 2px rgba(27,138,46,0.25); }
+.cota.so-leitura { pointer-events: none; border-style: dotted; color: #555; border-color: #999; }

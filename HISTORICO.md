@@ -219,3 +219,21 @@ pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.
   barra só com barra ou comparar. A memória lista só os que valem.
 - "Barra: fabricante / aço" e "Barra: escolher uma barra específica" viraram um campo só, "Barra: como
   escolher": automática em todo o catálogo, automática só num fabricante/aço, ou uma barra fixa.
+
+## Terreno atrás da cortina, vista 3D e cotas no desenho (22/12/2026)
+- Tipos de terreno escolhidos por figura (horizontal, inclinado sem fim, inclinado e horizontal, horizontal +
+  inclinado + horizontal, dois taludes com berma, descendo e horizontal, poligonal), os mesmos do solo grampeado
+  (`cortina/terreno.py` + `interface/terrenos.js`).
+- Cálculo manual: Rankine com talude pelo ω equivalente na cunha ativa (Ka,h = Ka · cos ω), terreno descendo com
+  ω = 0, e conferência pela cunha de tentativa (Coulomb/Culmann) com o terreno real: se a cunha empurra mais,
+  o diagrama de σ'a é multiplicado por f = P'a,C / P'a (degrau e terreno quebrado não ficam contra a segurança).
+  O tirante que sairia acima do terreno é descartado. Repouso no método da viga sobre apoio elástico:
+  máx(K0, Ka,h).
+- Modelos: Slide (contorno, regiões, cargas e grelha seguem o terreno), PLAXIS (regiões recortadas pelo terreno,
+  carga em cada trecho, Gravity loading quando o terreno não é horizontal), GEO5 Slope Stability (terreno e
+  superfície inicial). GEO5 Sheeting Check: terreno ainda horizontal, com aviso.
+- Memória: terreno, ω equivalente e a conferência da cunha na seção 4; corte com o terreno; vista 3D de cada
+  solução (estacas, trecho livre e bulbo, viga de coroamento).
+- Tela: figuras do terreno, corte com o terreno, cotas editáveis em verde (H, ficha, q, ω, h, a, b, α) e vista 3D
+  que gira com o mouse.
+- Testes falsos: novo `teste_terreno_falso.py` (empuxo, Slide e PLAXIS com terreno) e os anteriores.

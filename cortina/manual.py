@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 
 from . import qs as QS
+from . import terreno as TER
 from .perfil import DZ
 
 
@@ -70,6 +71,21 @@ def momento_trecho_inferior(tab, zn, zfim, fs_p, H):
 
 
 DESCARTE = {"motivo": None}
+
+
+def cobertura_tirante(perfil, z, alfa, L):
+    """Menor distância vertical entre o tirante (da cabeça em (0; −z) até a ponta) e o terreno atrás da cortina,
+    nos vértices do terreno e nas pontas do tirante."""
+    a = math.radians(alfa)
+    xf = L * math.cos(a)
+    pts = [(0.0, 0.0)] + TER.perfil(perfil.p, 0.0, max(xf, 1e-3))
+    xs = sorted({0.0, xf} | {x for x, _ in pts if 0 < x < xf})
+    def yt(x):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if x0 - 1e-9 <= x <= x1 + 1e-9:
+                return y0 if x1 - x0 < 1e-12 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        return pts[-1][1]
+    return min(yt(x) - (-z - x * math.tan(a)) for x in xs)
 
 
 def _v(x):
@@ -213,6 +229,10 @@ def avaliar(perfil, alt, par):
         elif Lb > par["bulbo_max"] + 1e-9 or math.pi * par["D_bulbo"] * Lb * qs / par["FS_bulbo"] < T - 1e-6:
             if _parar("bulbo acima do máximo"):
                 return None
+        cob = cobertura_tirante(perfil, z, alt["alfa"], Ll + Lb)
+        if cob <= 0:
+            avisos.append(f"T{k + 1}: o tirante sai do terreno (terreno atrás da cortina mais inclinado que o tirante)")
+            return _descarte_(f"T{k + 1}: tirante sai do terreno (cobertura {_v(cob)} m)")
         qs_pess = min(QS.qs_bulbo(m, perfil, z, alt["alfa"], Ll, Lb, par["atrito"])[0]
                       for m in par.get("qs_opcoes", [alt["qs"]]))
         T_aco = aco["T_adm"]
@@ -227,7 +247,7 @@ def avaliar(perfil, alt, par):
                        "margem": round(min(T_aco, T_bulbo) / T, 3),
                        "margem_pess": round(min(T_aco, T_bulbo * qs_pess / qs) / T, 3),
                        "qs": round(qs, 1), "qs_det": det, "qs_pess": round(qs_pess, 1),
-                       "L_cunha": round(L_cunha, 2), "folga_cunha": round(folga, 2)})
+                       "L_cunha": round(L_cunha, 2), "folga_cunha": round(folga, 2), "cobertura": round(cob, 2)})
     r.update({"H": H, "Pa": round(Pa, 2), "Pw": round(Pw, 2), "p_aparente": round(pap, 2), "Dmin": Dmin, "D": D,
               "Ma_ficha": round(Ma, 1), "Mp_ficha": round(Mp, 1), "T_1linha": round(T_1linha, 2),
               "M_bal": round(M_bal, 1), "M_vao": round(M_vao, 1), "M_inf": round(Minf, 1),

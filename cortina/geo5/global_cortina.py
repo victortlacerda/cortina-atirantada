@@ -32,7 +32,9 @@ def modelo_global(p, caso, der):
     xmin, ymin, xmax = _contorno(p, H, D, Lh)
     X0, Zt = -xmin, -ymin                        # parede em x = X0, topo em z = Zt (fundo do modelo em z = 0)
     xr = xmax + X0
-    terreno = [(0.0, Zt - H), (X0, Zt - H), (X0, Zt), (xr, Zt)]
+    from .. import terreno as TER                # terreno atrás da cortina, como na entrada (seção 2)
+    terreno = [(0.0, Zt - H), (X0, Zt - H), (X0, Zt)] + [(round(X0 + x, 3), round(Zt + y, 3))
+                                                         for x, y in TER.perfil(p, 0.0, xmax)]
     interfaces, atrib = [terreno], []
     zc = 0.0
     for k, c in enumerate(caso["camadas"]):
@@ -66,11 +68,21 @@ def modelo_global(p, caso, der):
     # mesmo ponto do fundo.
     A = (X0 - 0.5 * H, Zt - H)
 
+    def zter(x):                                  # cota do terreno (lado escavado: fundo; atrás: o terreno)
+        if x < X0:
+            return Zt - H
+        pts = terreno[2:]
+        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+            if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+                return z0 + (z1 - z0) * (x - x0) / (x1 - x0)
+        return pts[-1][1]
+    ztop = max(z for _, z in terreno)
+
     def dentro(xc, zc, r, a0, a1):
         for i in range(1, 40):
             a = a0 + (a1 - a0) * i / 40
             x, z = xc + r * math.cos(a), zc + r * math.sin(a)
-            if z > (Zt - H if x < X0 else Zt) + 1e-6:
+            if z > zter(x) + 1e-6:
                 return False
         return True
 
@@ -80,19 +92,23 @@ def modelo_global(p, caso, der):
             a0 -= 2 * math.pi
         return a0, a1
 
-    C = (min(X0 + Lh + 0.5 * H, xr - 0.5), Zt)
+    xC = min(X0 + Lh + 0.5 * H, xr - 0.5)
+    C = (xC, zter(xC))
     mx, mz = (A[0] + C[0]) / 2, (A[1] + C[1]) / 2
     dx, dz = C[0] - A[0], C[1] - A[1]
     n = math.hypot(dx, dz)
     ux, uz = -dz / n, dx / n                      # perpendicular, para cima
-    t = (Zt + 0.5 * H - mz) / uz
+    t = (zter(mx) + 0.5 * H - mz) / uz
     xc, zcc = mx + ux * t, mz + uz * t
     r = math.hypot(A[0] - xc, A[1] - zcc)
     a0, a1 = arcos(xc, zcc, r, C)
     if not dentro(xc, zcc, r, a0, a1):
-        xc, zcc = X0, Zt + 0.5 * H
+        xc, zcc = X0, ztop + 0.5 * H
         r = math.hypot(A[0] - xc, A[1] - zcc)
-        C = (xc + math.sqrt(r * r - (zcc - Zt) ** 2), Zt)
+        x = X0                                    # saída: primeiro x atrás da cortina em que o arco chega ao terreno
+        while x < min(xc + r, xr) - 0.05 and zcc - math.sqrt(max(r * r - (x - xc) ** 2, 0.0)) < zter(x):
+            x += 0.05
+        C = (x, zter(x))
         a0, a1 = arcos(xc, zcc, r, C)
     pol = [(xc + r * math.cos(a), zcc + r * math.sin(a))
            for a in [a0 + (a1 - a0) * i / 8 for i in range(9)]]

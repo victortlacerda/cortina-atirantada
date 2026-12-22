@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from .. import entrada as E
+from .. import terreno as T
 from . import modelo as MOD
 
 br = E.br
@@ -82,7 +83,10 @@ class MotorPlaxis:
             ["Protensão", "na fase de instalação de cada linha (Adjust prestress) = f_protensão · T", "alternativa"],
             ["Etapas", f"F01 estaca e sobrecarga; escavação até {br(p['escavar_abaixo'])} m abaixo de cada linha, "
              "instala e protende; última escavação; Safety", "entrada"],
-            ["Fase inicial", "K0 procedure (terreno horizontal)", "padrão"],
+            (["Fase inicial", "K0 procedure (terreno horizontal)", "padrão"] if T.tipo_de(p) == T.HORIZONTAL else
+             ["Fase inicial", "Gravity loading: o K0 procedure só vale com terreno horizontal; com o terreno atrás da "
+              f"cortina ({T.descricao(p)}) as tensões iniciais saem do peso próprio", "manual do PLAXIS"]),
+            ["Terreno atrás da cortina", T.descricao(p) + "; a sobrecarga acompanha o terreno", "entrada"],
             ["Água", "NA atrás da cortina; no lado escavado no fundo (se acima), com transição vertical na face", "seção 3"],
             ["FS", "redução de c-φ (Safety) com deslocamentos zerados", "padrão"],
         ]

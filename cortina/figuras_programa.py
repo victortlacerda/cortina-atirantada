@@ -39,21 +39,53 @@ def _salvar(fig, arq):
 
 
 # ------------------------------------------------------------------ elementos comuns
-def _camadas(ax, camadas, xmin, xmax, ymin, escav=None):
-    """Camadas com hachuras; escav = (cota) remove o solo do lado escavado (x < 0) acima da cota."""
+def _ter(caso):
+    """Terreno atrás da cortina [(x, y), ...] de x = 0 a xmax (horizontal nos casos antigos)."""
+    t = caso.get("terreno_tras")
+    if t:
+        return [tuple(q) for q in t]
+    t = caso.get("terreno")
+    if t:
+        return [(0.0, 0.0)] + [tuple(q) for q in t if q[0] > 1e-9]
+    return [(0.0, 0.0), (caso["contorno"][2], 0.0)]
+
+
+def _y_ter(tras, x):
+    for (x0, y0), (x1, y1) in zip(tras, tras[1:]):
+        if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return tras[-1][1]
+
+
+def _camadas(ax, camadas, xmin, xmax, ymin, escav=None, tras=None):
+    """Camadas com hachuras; escav = (cota) remove o solo do lado escavado (x < 0) acima da cota; tras = terreno
+    atrás da cortina (o lado contido é recortado por ele)."""
     plt = EF.plt()
+    from shapely.geometry import Polygon, box
+    tras = tras or [(0.0, 0.0), (xmax, 0.0)]
+    tras = [q for q in tras if q[0] < xmax - 1e-9] + [(xmax, _y_ter(tras, xmax))]
+    lado = Polygon(list(tras) + [(xmax, ymin), (0.0, ymin)])
+    ytop = max(y for _, y in tras)
     for i, c in enumerate(camadas):
         yt, yb = c["y_topo"], max(c["y_base"], ymin)
+        if i == 0:
+            yt = max(yt, ytop) + 1.0
         if yt <= yb:
             continue
         h = EF.HACHURAS[i % len(EF.HACHURAS)]
-        ax.add_patch(plt.Rectangle((0, yb), xmax, yt - yb, facecolor=EF.CORES_CAMADAS[i % len(EF.CORES_CAMADAS)], edgecolor="#8a7a5a", lw=0.4))
+        pedaco = lado.intersection(box(0.0, yb, xmax, yt))
+        for pol in getattr(pedaco, "geoms", [pedaco]):
+            if pol.geom_type == "Polygon" and pol.area > 1e-9:
+                ax.add_patch(plt.Polygon(list(pol.exterior.coords), closed=True,
+                                         facecolor=EF.CORES_CAMADAS[i % len(EF.CORES_CAMADAS)], edgecolor="#8a7a5a", lw=0.4))
+        yt = min(yt, c["y_topo"]) if i else 0.0
         ye = min(yt, escav) if escav is not None else yt
         if ye > yb:
             ax.add_patch(plt.Rectangle((xmin, yb), -xmin, ye - yb, facecolor=EF.CORES_CAMADAS[i % len(EF.CORES_CAMADAS)], edgecolor="#8a7a5a", lw=0.4))
         ax.text(xmax - 0.3, (yt + yb) / 2, c.get("nome", c.get("chave", "")), ha="right", va="center", fontsize=7.5,
                 bbox=dict(fc="white", ec="black", lw=0.4, pad=1.5))
-    ax.plot([xmin, xmax, xmax, xmin, xmin], [ymin, ymin, 0, 0, ymin], color="black", lw=0.8)
+    xs, ys = zip(*([(xmin, 0.0)] + list(tras)))
+    ax.plot(list(xs) + [xmax, xmin, xmin], list(ys) + [ymin, ymin, 0.0], color="black", lw=0.8)
 
 
 def _tirantes(ax, tirantes, ativos=None, rotulo=True):
@@ -88,11 +120,14 @@ def _na(ax, pts):
         ax.text(x - 1.4, y + 0.3, "NA", fontsize=7.5, ha="right")
 
 
-def _sobrecarga(ax, sob):
+def _sobrecarga(ax, sob, tras=None):
     if sob and sob.get("q"):
+        tras = tras or [(0.0, 0.0), (sob["x2"] + 1, 0.0)]
         for x in [sob["x1"] + k * (sob["x2"] - sob["x1"]) / 8 for k in range(9)]:
-            ax.annotate("", (x, 0), (x, 0.9), arrowprops=dict(arrowstyle="->", lw=0.6, color=EF.VERMELHO))
-        ax.text((sob["x1"] + sob["x2"]) / 2, 1.0, f"q = {br(sob['q'], 0)} kPa", ha="center", fontsize=7.5)
+            y = _y_ter(tras, x)
+            ax.annotate("", (x, y), (x, y + 0.9), arrowprops=dict(arrowstyle="->", lw=0.6, color=EF.VERMELHO))
+        xm = (sob["x1"] + sob["x2"]) / 2
+        ax.text(xm, _y_ter(tras, xm) + 1.0, f"q = {br(sob['q'], 0)} kPa", ha="center", fontsize=7.5)
 
 
 # ------------------------------------------------------------------ PLAXIS
@@ -114,11 +149,11 @@ def plaxis(caso_dir: Path):
     par = caso["parede"]
     # 1. modelo
     fig, ax = plt.subplots(figsize=(9, 5.2))
-    _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"])
+    _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"], tras=_ter(caso))
     _parede(ax, par["topo"], par["ponta"])
     _tirantes(ax, caso["tirantes"])
     _na(ax, caso.get("nivel_agua"))
-    _sobrecarga(ax, caso.get("sobrecarga"))
+    _sobrecarga(ax, caso.get("sobrecarga"), _ter(caso))
     if caso.get("mola_topo"):
         ax.text(-0.4, 0.2, f"mola da viga de coroamento k = {br(caso['mola_topo'], 0)} kN/m/m", ha="right", fontsize=7.5)
     for et in caso["escavacao"]:
@@ -147,7 +182,7 @@ def plaxis(caso_dir: Path):
     yb = max(ymin, par["ponta"] - 3)
     for k, (tit, cota, atv) in enumerate(etapas):
         ax = axs[k // nc][k % nc]
-        _camadas(ax, caso["camadas"], xa, xb, yb, escav=cota)
+        _camadas(ax, caso["camadas"], xa, xb, yb, escav=cota, tras=_ter(caso))
         _parede(ax, par["topo"], par["ponta"])
         _tirantes(ax, caso["tirantes"], ativos=atv, rotulo=False)
         ax.set_xlim(xa, xb)
@@ -271,11 +306,11 @@ def slide(caso_dir: Path, metodos=("spencer", "gle/morgenstern-price")):
     est = caso["estaca"]
 
     def base(ax):
-        _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"])
+        _camadas(ax, caso["camadas"], xmin, xmax, ymin, escav=-caso["H"], tras=_ter(caso))
         _parede(ax, est["topo"], est["ponta"], largura=est["largura"] if est["modelo"] != "microestaca" else 0.0)
         _tirantes(ax, caso["tirantes"])
         _na(ax, caso.get("nivel_agua"))
-        _sobrecarga(ax, caso.get("sobrecarga"))
+        _sobrecarga(ax, caso.get("sobrecarga"), _ter(caso))
         ax.set_aspect("equal")
         ax.set_xlabel("x (m)")
         ax.set_ylabel("y (m)")

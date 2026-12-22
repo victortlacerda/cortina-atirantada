@@ -78,14 +78,15 @@ class Extrator:
                 d["y"].append(y); d["ux"].append(ux); d["uy"].append(uy)
         return _ordenar(d, "y")
 
-    def superficie(self, fase, x0, ytopo):
+    def superficie(self, fase, x0, ytopo, tras=None):
         X = self.ler(None, fase, self.tipo("Soil", "X"))
         Y = self.ler(None, fase, self.tipo("Soil", "Y"))
         UY = self.ler(None, fase, self.tipo("Soil", "Uy"))
         UT = self.ler(None, fase, self.tipo("Soil", "Utot"))
         d = {"x": [], "uy": []}
         for x, y, uy in zip(X, Y, UY):
-            if abs(y - ytopo) < 1e-3 and x >= x0 - 1e-6:
+            yt = ytopo if not tras else _y_ter(tras, x)
+            if abs(y - yt) < 1e-3 and x >= x0 - 1e-6:
                 d["x"].append(x); d["uy"].append(uy)
         return _ordenar(d, "x"), max(abs(u) for u in UT) if UT else None
 
@@ -184,7 +185,8 @@ def extrair_caso(s_i, g_i, senha, pasta, host="localhost"):
                 saida["faltou"].append(f"{ident} | {rotulo}: {str(e)[:200]}")
                 return None
         reg["parede"] = bloco("placa", lambda: ex.parede_placa(f, nomes["placa"]))
-        sup = bloco("superfície", lambda: ex.superficie(f, par["x"] + par.get("largura", 0.0), caso["contorno"][3]))
+        sup = bloco("superfície", lambda: ex.superficie(f, par["x"] + par.get("largura", 0.0), caso["contorno"][3],
+                                                                 caso.get("terreno_tras")))
         if sup:
             reg["superficie"], reg["utot_max"] = sup
         for t, n in nomes.get("tirantes", {}).items():
@@ -249,3 +251,10 @@ def exportar_prints(g_o, pasta, log):
         if opcional(log, f"print {ident}", _um):
             saida.append({"arquivo": arq, "legenda": f"PLAXIS 2D Output, fase {ident}: {rot}"})
     return saida
+
+
+def _y_ter(tras, x):
+    for (x0, y0), (x1, y1) in zip(tras, tras[1:]):
+        if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return tras[-1][1]

@@ -8,8 +8,30 @@ from __future__ import annotations
 import math
 
 from .entrada import GAMMA_W
+from . import terreno as T
 
 DZ = 0.01
+
+
+def omega_cunha(p):
+    """Terreno inclinado atrás da cortina no cálculo manual: ω equivalente = inclinação média do terreno entre o
+    topo da cortina e a largura da cunha ativa de Rankine na superfície, b = H · tan(45° − φ'm/2) (φ'm = média de
+    φ' de 0 a H, pela espessura). Terreno descendo (ω < 0): ω = 0, a favor da segurança."""
+    H, z, soma = p["H"], 0.0, 0.0
+    for cm in p["camadas"]:
+        e = max(min(cm["espessura"], H - z), 0.0)
+        soma += cm["phi"] * e
+        z += cm["espessura"]
+    if z < H:
+        soma += p["camadas"][-1]["phi"] * (H - z)
+    phi_m = soma / H
+    b = H * math.tan(math.radians(45 - phi_m / 2))
+    om_raw, y_b = T.omega_equivalente(p, 0.0, b)
+    phis = [cm["phi"] for cm in p["camadas"]]
+    om = max(om_raw, 0.0)
+    invalido = om >= min(phis) - 0.5          # Rankine com talude só existe com ω < φ'
+    return {"phi_m": phi_m, "b": b, "omega_bruto": om_raw, "y_b": y_b, "omega": 0.0 if invalido else om,
+            "rankine_invalido": invalido, "tipo": T.tipo_de(p), "descricao": T.descricao(p), "phi_min": min(phis)}
 
 
 class Perfil:
@@ -30,6 +52,13 @@ class Perfil:
         self.zwe = max(p["zw"], p["H"])           # lado escavado: rebaixado até o fundo
         self.q = p["q"] if q is None else q
         self._sv_cache = {}
+        self.terreno = omega_cunha(p)
+        self.omega = self.terreno["omega"]
+        self.horizontal = self.terreno["tipo"] == T.HORIZONTAL
+        self.f_terreno = 1.0          # fator da cunha de tentativa (definido em culmann())
+        self.culmann_res = None
+        if not self.horizontal:
+            self.culmann()
 
     # ------------------------------------------------------------ camadas
     def mat(self, z):
@@ -70,10 +99,21 @@ class Perfil:
         ka = math.tan(math.radians(45 - phi / 2)) ** 2
         return ka, 1 / ka
 
+    def ka_atras(self, phi, omega=None):
+        """Ka horizontal atrás da cortina. Terreno horizontal: Rankine, tan²(45 − φ/2). Terreno inclinado (ω
+        equivalente > 0): Rankine com talude, Ka = cos ω (cos ω − √(cos²ω − cos²φ)) / (cos ω + √(cos²ω − cos²φ)),
+        empuxo paralelo ao talude; a componente horizontal é Ka · cos ω."""
+        om = self.omega if omega is None else omega
+        if om <= 0:
+            return self.K(phi)[0]
+        co, cf = math.cos(math.radians(om)), math.cos(math.radians(phi))
+        r = math.sqrt(max(co * co - cf * cf, 0.0))
+        return co * (co - r) / (co + r) * co
+
     def sigma_a(self, z):
         m = self.mat(z + 1e-9)
-        ka, _ = self.K(m["phi"])
-        return max(ka * self.sv(z) - 2 * m["c"] * math.sqrt(ka), 0.0)
+        ka = self.ka_atras(m["phi"])
+        return self.f_terreno * max(ka * self.sv(z) - 2 * m["c"] * math.sqrt(ka), 0.0)
 
     def sigma_p(self, z):
         """Passivo bruto (sem FS) na frente da cortina, abaixo do fundo."""
@@ -89,9 +129,10 @@ class Perfil:
         sv, svp, z = 0.0, 0.0, 0.0
         while z <= zmax + 1e-9:
             m = self.mat(z + 1e-9)
-            ka, kp = self.K(m["phi"])
+            _, kp = self.K(m["phi"])
+            ka = self.ka_atras(m["phi"])
             zs.append(z)
-            sa.append(max(ka * (self.q + sv) - 2 * m["c"] * math.sqrt(ka), 0.0))
+            sa.append(self.f_terreno * max(ka * (self.q + sv) - 2 * m["c"] * math.sqrt(ka), 0.0))
             sp.append(kp * svp + 2 * m["c"] * math.sqrt(kp) if z >= self.H - 1e-9 else 0.0)
             uw.append(self.u_atras(z) - self.u_frente(z))
             sv += self.gam(z + DZ / 2) * DZ
@@ -99,3 +140,74 @@ class Perfil:
                 svp += self.gam(z + DZ / 2, "frente") * DZ
             z = round(z + DZ, 6)
         return zs, sa, sp, uw
+
+    # ------------------------------------------------------------ terreno qualquer: cunha de tentativa
+    def culmann(self):
+        """Conferência do empuxo com o terreno real (cunha de tentativa de Coulomb/Culmann, parede lisa δ = 0):
+        para cada ângulo θ do plano de ruptura que sai do pé da escavação (0; −H), a cunha entre a cortina, o plano e
+        o terreno tem peso efetivo W' (γ acima do NA, γ_sub abaixo; terreno acima do topo com o γ da camada 1) e
+        P(θ) = (W' + q · b) · tan(θ − φ'm) − c'm · L · cos φ'm / cos(θ − φ'm), com b a largura da cunha na superfície e
+        L o comprimento do plano. P'a,C = máx P(θ). Se P'a,C for maior que P'a pelo ω equivalente (Rankine), o
+        diagrama de σ'a é multiplicado por f = P'a,C / P'a (o terreno real empurra mais que o talude equivalente)."""
+        p, H = self.p, self.H
+        z, sphi, sc = 0.0, 0.0, 0.0
+        for cm in p["camadas"]:
+            e = max(min(cm["espessura"], H - z), 0.0)
+            sphi += cm["phi"] * e
+            sc += cm["c"] * e
+            z += cm["espessura"]
+        if z < H:
+            sphi += p["camadas"][-1]["phi"] * (H - z)
+            sc += p["camadas"][-1]["c"] * (H - z)
+        phi, c = sphi / H, sc / H
+        xmax = 6 * H + 50
+        ter = [(0.0, 0.0)] + T.perfil(p, 0.0, xmax)
+
+        def yt(x):
+            for (x0, y0), (x1, y1) in zip(ter, ter[1:]):
+                if x0 - 1e-9 <= x <= x1 + 1e-9 and x1 > x0:
+                    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+            return ter[-1][1]
+        g1 = p["camadas"][0]["gamma"]
+
+        def coluna(x, yb):
+            """Peso efetivo da coluna de solo de largura unitária entre y = yb e o terreno em x."""
+            ytop = yt(x)
+            if ytop <= yb:
+                return 0.0
+            w = g1 * max(ytop - max(yb, 0.0), 0.0) if ytop > 0 else 0.0
+            za, zb = max(-ytop, 0.0), -yb
+            if zb > za:
+                w += self.sv_integral(za, zb)
+            return w
+        melhor = None
+        q = self.q
+        for k in range(1, 180):
+            th = math.radians(phi + (90 - phi) * k / 180)
+            if th <= math.radians(phi) + 1e-6:
+                continue
+            t = math.tan(th)
+            # saída do plano y = −H + x·tan θ no terreno
+            x, dx = 0.0, max(H / 400, 0.01)
+            while x < xmax and -H + x * t < yt(x):
+                x += dx
+            b = x
+            n = max(int(b / dx), 1)
+            W = sum(coluna((i + 0.5) * b / n, -H + (i + 0.5) * b / n * t) * b / n for i in range(n))
+            L = math.hypot(b, b * t)
+            Pth = (W + q * b) * math.tan(th - math.radians(phi)) - c * L * math.cos(math.radians(phi)) / math.cos(th - math.radians(phi))
+            if melhor is None or Pth > melhor["P"]:
+                melhor = {"P": Pth, "theta": math.degrees(th), "b": b, "W": W, "L": L}
+        # P'a pelo ω equivalente (o mesmo da tabela, sem o fator)
+        zz, Pr, sv = 0.0, 0.0, 0.0
+        while zz < H - 1e-9:
+            m = self.mat(zz + DZ / 2)
+            ka = self.ka_atras(m["phi"])
+            Pr += max(ka * (self.q + sv + self.gam(zz + DZ / 2) * DZ / 2) - 2 * m["c"] * math.sqrt(ka), 0.0) * DZ
+            sv += self.gam(zz + DZ / 2) * DZ
+            zz += DZ
+        melhor.update({"phi_m": phi, "c_m": c, "Pa_rankine": Pr, "sem_equilibrio": melhor["b"] >= xmax - 1e-6})
+        self.f_terreno = max(1.0, melhor["P"] / Pr) if Pr > 1e-9 else 1.0
+        melhor["f"] = self.f_terreno
+        self.culmann_res = melhor
+        return melhor
