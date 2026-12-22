@@ -318,9 +318,20 @@ class Geo5:
     # ------------------------------------------------------------------ Slope Stability
     def abrir_analise_talude(self):
         """Input > Analysis pela tecla de atalho do item (Anal_y_sis): a posição no menu muda com o modelo."""
-        self._teclas(["%i", "y"], pausa=0.6)
-        time.sleep(1)
-        self._esperar_pronto()
+        # confere que o quadro abriu (barra de análises visível) e repete: se outra janela tomar a frente na hora,
+        # as teclas se perdem (visto em 22/12/2026 com outras sessões usando a tela)
+        for tentativa in range(4):
+            self._esperar_pronto()
+            self._teclas(["{ESC}", "%i", "y"], pausa=0.8)
+            t0 = time.time()
+            while time.time() - t0 < 10:
+                if len(self._listas()) >= 2:
+                    time.sleep(1)
+                    self._esperar_pronto()
+                    return
+                time.sleep(0.5)
+            self.log(f"quadro Analysis não abriu (tentativa {tentativa + 1}); repetindo")
+        raise ErroGeo5("Não consegui abrir o quadro Analysis do Slope Stability (Input > Analysis)")
 
     def _botao(self, texto):
         for c in self.main.descendants():
