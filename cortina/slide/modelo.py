@@ -256,7 +256,12 @@ def _cargas(geo, sob):
     cortes = [sob["x1"]] + sorted({x for x, y in lado if sob["x1"] + 1e-9 < x < sob["x2"] - 1e-9})
     cortes.append(sob["x2"])
     y = lambda x: _y_em(lado, x)
-    forcas = [{"tipo": 0, "x1": a, "y1": round(y(a), 6), "x2": b, "y2": round(y(b), 6), "ang": 270.0, "q": sob["q"]}
+    forcas = [{"tipo": 0, "x1": a, "y1": round(y(a), 6), "x2": b, "y2": round(y(b), 6),
+               # o ângulo da Distributed Load do Slide é medido a partir do próprio trecho: vertical = 270° + β
+               # (com 270° num talude a carga ficava normal ao talude; achado da cortina em balanço no Slide real).
+               # q vai por metro ao longo do terreno, como no PLAXIS: num talude de β isso é q / cos β por metro na
+               # horizontal, um pouco a favor da segurança
+               "ang": round((270.0 + math.degrees(math.atan2(y(b) - y(a), b - a))) % 360, 6), "q": sob["q"]}
               for a, b in zip(cortes, cortes[1:])]
     return forcas, [{"ini": 0, "fim": len(forcas) - 1, "q": sob["q"]}]
 
