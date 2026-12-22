@@ -245,6 +245,9 @@ def secao_tensoes(doc, perfil, p):
                   f"**{br(tr['omega'], 1)}°**. Ka,h = Ka(ω) · cos ω (Rankine com talude), na tabela abaixo.")
         else:
             doc.p("Terreno descendo atrás da cortina: ω = 0 no Rankine (a favor da segurança).")
+        for t_ in tr.get("ingremes") or []:
+            doc.p(f"**Aviso:** {t_['texto']}. Sem coesão esse talude não para em pé sozinho; o cálculo manual não "
+                  "verifica essa ruptura local (acima dos tirantes): ela aparece na estabilidade global do programa.")
         doc.p("**Conferência pela cunha de tentativa (Coulomb/Culmann) com o terreno real.** Para cada ângulo θ do "
               "plano de ruptura saindo do pé da escavação, P(θ) = (W' + q·b)·tan(θ − φ'm) − c'm·L·cos φ'm / "
               f"cos(θ − φ'm), com φ'm = {br(cu['phi_m'], 1)}° e c'm = {br(cu['c_m'], 1)} kPa (médias de 0 a H). "

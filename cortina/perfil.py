@@ -31,7 +31,36 @@ def omega_cunha(p):
     om = max(om_raw, 0.0)
     invalido = om >= min(phis) - 0.5          # Rankine com talude só existe com ω < φ'
     return {"phi_m": phi_m, "b": b, "omega_bruto": om_raw, "y_b": y_b, "omega": 0.0 if invalido else om,
-            "rankine_invalido": invalido, "tipo": T.tipo_de(p), "descricao": T.descricao(p), "phi_min": min(phis)}
+            "rankine_invalido": invalido, "tipo": T.tipo_de(p), "descricao": T.descricao(p), "phi_min": min(phis),
+            "ingremes": trechos_ingremes(p)}
+
+
+def _br(v, n):
+    return f"{v:.{n}f}".replace(".", ",")
+
+
+def trechos_ingremes(p):
+    """Trechos do terreno atrás da cortina mais inclinados que o φ' do solo em que estão (acima do topo da cortina,
+    a camada 1): sem coesão, esse talude não para em pé sozinho. O cálculo manual não verifica essa ruptura local
+    (acima dos tirantes); ela aparece na estabilidade global do programa."""
+    ter = [(0.0, 0.0)] + T.perfil(p, 0.0, 6 * p["H"] + 50)
+    out = []
+    for (x0, y0), (x1, y1) in zip(ter, ter[1:]):
+        if x1 <= x0 or abs(y1 - y0) < 1e-9:
+            continue
+        ang = math.degrees(math.atan(abs(y1 - y0) / (x1 - x0)))
+        zm, z = max(-(y0 + y1) / 2, 0.0), 0.0
+        cam = p["camadas"][-1]
+        for cm in p["camadas"]:
+            z += cm["espessura"]
+            if zm < z:
+                cam = cm
+                break
+        if ang > cam["phi"] + 1e-6:
+            out.append({"x0": x0, "x1": x1, "y0": y0, "y1": y1, "angulo": ang, "phi": cam["phi"], "camada": cam["nome"],
+                        "texto": f"trecho do terreno de x = {_br(x0, 2)} a {_br(x1, 2)} m inclinado {_br(ang, 1)}° > "
+                                 f"φ' = {_br(cam['phi'], 1)}° ({cam['nome']})"})
+    return out
 
 
 class Perfil:

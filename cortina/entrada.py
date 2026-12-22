@@ -896,6 +896,11 @@ def derivados(p):
             + (f" → ω ≥ φ' mínimo ({br(oc['phi_min'], 1)}°): Rankine com talude não existe, usa Ka do terreno "
                "horizontal e o empuxo vem da cunha de tentativa (linha abaixo)" if oc.get("rankine_invalido") else ""))
     pf = Perfil(p)
+    ing = pf.terreno.get("ingremes") or []
+    if ing:
+        add("terreno_ingreme", "AVISO: trecho do terreno mais íngreme que φ'", max(t["angulo"] for t in ing), "°",
+            "; ".join(t["texto"] for t in ing) + ". Sem coesão esse talude não para em pé sozinho; o cálculo manual "
+            "não verifica essa ruptura local (acima dos tirantes), ela aparece na estabilidade global do programa")
     cu = pf.culmann_res
     if cu:
         add("f_terreno", "Conferência do empuxo pela cunha de tentativa (terreno real)", cu["f"], "",

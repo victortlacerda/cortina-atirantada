@@ -302,6 +302,10 @@ def ler_relatorio(texto):
                       r"Maximum displacement\s*=\s*([\d,.\-]+)", bloco, re.S)
         if m:
             e["V_max"], e["M_max"], e["u_max_mm"] = _f(m.group(1)), _f(m.group(2)), _f(m.group(3))
+        pr = re.search(r"Distribution of pressures acting on the structure \(in front and behind the wall\)\s*"
+                       r"Depth[^\n]*\n[^\n]*\n(.*?)\nDistributions of the modulus", bloco, re.S)
+        if pr:   # profundidade, Ta,p, Tk,p, Tp,p, Ta,z (ativo atrás), Tk,z, Tp,z [kPa]
+            e["pressoes"] = [[_f(x) for x in ln.split()] for ln in pr.group(1).strip().splitlines() if ln.strip()]
         tab = re.search(r"Distributions of the modulus of subsoil reaction and internal forces on the structure\s*"
                         r".*?\[m\][^\n]*\n(.*?)\nMaximum values", bloco, re.S)
         if tab:

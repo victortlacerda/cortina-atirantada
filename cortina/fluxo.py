@@ -184,6 +184,9 @@ def executar(projeto, motor=None, log=print, so_triagem=False, progresso=None, a
         prog(etapa=txt, detalhe="")
 
     propria = p.get("modo") == "solução própria"
+    for t_ in perfil.terreno.get("ingremes") or []:
+        log(f"  AVISO: {t_['texto']}: sem coesão esse talude não para em pé sozinho; o cálculo manual não verifica "
+            "essa ruptura local, ela aparece na estabilidade global do programa")
     if propria:
         etapa("1. Solução própria: cálculo manual da cortina montada pelo usuário")
         alt = E.solucao_propria(p)
