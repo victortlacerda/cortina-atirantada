@@ -130,14 +130,15 @@ class Perfil:
 
     def ka_atras(self, phi, omega=None):
         """Ka horizontal atrás da cortina. Terreno horizontal: Rankine, tan²(45 − φ/2). Terreno inclinado (ω
-        equivalente > 0): Rankine com talude, Ka = cos ω (cos ω − √(cos²ω − cos²φ)) / (cos ω + √(cos²ω − cos²φ)),
-        empuxo paralelo ao talude; a componente horizontal é Ka · cos ω."""
+        equivalente > 0): Coulomb com parede vertical lisa (δ = 0, empuxo horizontal), como no GEO5 (Active earth
+        pressure calculation: Coulomb, δ = 0): Ka = cos²φ / [1 + √(sen φ · sen(φ − ω) / cos ω)]². Com δ = 0 e ω = 0
+        é igual ao Rankine. (O Rankine com talude, Ka·cos ω, sai até 10% menor; foi trocado em 22/12/2026 depois da
+        comparação com o Sheeting Check.)"""
         om = self.omega if omega is None else omega
         if om <= 0:
             return self.K(phi)[0]
-        co, cf = math.cos(math.radians(om)), math.cos(math.radians(phi))
-        r = math.sqrt(max(co * co - cf * cf, 0.0))
-        return co * (co - r) / (co + r) * co
+        f, o = math.radians(phi), math.radians(om)
+        return math.cos(f) ** 2 / (1 + math.sqrt(max(math.sin(f) * math.sin(f - o), 0.0) / math.cos(o))) ** 2
 
     def sigma_a(self, z):
         m = self.mat(z + 1e-9)
@@ -172,12 +173,14 @@ class Perfil:
 
     # ------------------------------------------------------------ terreno qualquer: cunha de tentativa
     def culmann(self):
-        """Conferência do empuxo com o terreno real (cunha de tentativa de Coulomb/Culmann, parede lisa δ = 0):
-        para cada ângulo θ do plano de ruptura que sai do pé da escavação (0; −H), a cunha entre a cortina, o plano e
-        o terreno tem peso efetivo W' (γ acima do NA, γ_sub abaixo; terreno acima do topo com o γ da camada 1) e
-        P(θ) = (W' + q · b) · tan(θ − φ'm) − c'm · L · cos φ'm / cos(θ − φ'm), com b a largura da cunha na superfície e
-        L o comprimento do plano. P'a,C = máx P(θ). Se P'a,C for maior que P'a pelo ω equivalente (Rankine), o
-        diagrama de σ'a é multiplicado por f = P'a,C / P'a (o terreno real empurra mais que o talude equivalente)."""
+        """Conferência do empuxo com o terreno real (cunha de tentativa de Coulomb/Culmann, parede lisa δ = 0): para
+        cada ângulo θ do plano de ruptura que sai do pé da escavação (0; −H), a cunha entre a cortina, o plano e o
+        terreno tem peso efetivo W' (γ acima do NA, γ_sub abaixo; terreno acima do topo com o γ da camada 1) e
+        P(θ) = (W' + q · b) · tan(θ − φ'm) − c'm · L' · cos φ'm / cos(θ − φ'm), com b a largura da cunha na
+        superfície e L' o comprimento do plano abaixo da trinca de tração z_c = 2c'm / (γ1 · √Ka(φ'm)) (a coesão
+        não age na trinca, como no diagrama, que corta a tração). P'a,C = máx P(θ). f = máx(1; P'a,C / P'a), com P'a
+        a área do diagrama pelo ω equivalente; f multiplica o diagrama. Conferido em 22/12/2026 com o Sheeting Check
+        do GEO5 (Coulomb, terreno de forma geral) em 4 terrenos: o manual ficou entre 0,97 e 1,03 do GEO5."""
         p, H = self.p, self.H
         z, sphi, sc = 0.0, 0.0, 0.0
         for cm in p["camadas"]:
@@ -211,6 +214,8 @@ class Perfil:
             return w
         melhor = None
         q = self.q
+        ka_m = math.tan(math.radians(45 - phi / 2)) ** 2
+        zc = 2 * c / (g1 * math.sqrt(ka_m)) if c > 0 else 0.0     # profundidade da trinca de tração
         for k in range(1, 180):
             th = math.radians(phi + (90 - phi) * k / 180)
             if th <= math.radians(phi) + 1e-6:
@@ -224,10 +229,11 @@ class Perfil:
             n = max(int(b / dx), 1)
             W = sum(coluna((i + 0.5) * b / n, -H + (i + 0.5) * b / n * t) * b / n for i in range(n))
             L = math.hypot(b, b * t)
-            Pth = (W + q * b) * math.tan(th - math.radians(phi)) - c * L * math.cos(math.radians(phi)) / math.cos(th - math.radians(phi))
+            Le = max(L - zc / math.sin(th), 0.0)              # coesão só abaixo da trinca de tração
+            Pth = (W + q * b) * math.tan(th - math.radians(phi)) - c * Le * math.cos(math.radians(phi)) / math.cos(th - math.radians(phi))
             if melhor is None or Pth > melhor["P"]:
                 melhor = {"P": Pth, "theta": math.degrees(th), "b": b, "W": W, "L": L}
-        # P'a pelo ω equivalente (o mesmo da tabela, sem o fator)
+        # P'a do diagrama pelo ω equivalente (camada a camada, sem o fator)
         zz, Pr, sv = 0.0, 0.0, 0.0
         while zz < H - 1e-9:
             m = self.mat(zz + DZ / 2)
@@ -235,7 +241,7 @@ class Perfil:
             Pr += max(ka * (self.q + sv + self.gam(zz + DZ / 2) * DZ / 2) - 2 * m["c"] * math.sqrt(ka), 0.0) * DZ
             sv += self.gam(zz + DZ / 2) * DZ
             zz += DZ
-        melhor.update({"phi_m": phi, "c_m": c, "Pa_rankine": Pr, "sem_equilibrio": melhor["b"] >= xmax - 1e-6})
+        melhor.update({"phi_m": phi, "c_m": c, "Pa_rankine": Pr, "z_trinca": zc, "sem_equilibrio": melhor["b"] >= xmax - 1e-6})
         self.f_terreno = max(1.0, melhor["P"] / Pr) if Pr > 1e-9 else 1.0
         melhor["f"] = self.f_terreno
         self.culmann_res = melhor

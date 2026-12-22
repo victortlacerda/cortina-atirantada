@@ -893,7 +893,7 @@ def derivados(p):
             f"Cota do terreno em x = b: {br(oc['y_b'])} m; ω = atan({br(oc['y_b'])} / {br(oc['b'])}) = "
             f"{br(oc['omega_bruto'], 1)}°" + (" → terreno descendo: ω = 0 no empuxo (a favor da segurança)"
                                                 if oc["omega_bruto"] < 0 else "")
-            + (f" → ω ≥ φ' mínimo ({br(oc['phi_min'], 1)}°): Rankine com talude não existe, usa Ka do terreno "
+            + (f" → ω ≥ φ' mínimo ({br(oc['phi_min'], 1)}°): Coulomb com talude não existe, usa Ka do terreno "
                "horizontal e o empuxo vem da cunha de tentativa (linha abaixo)" if oc.get("rankine_invalido") else ""))
     pf = Perfil(p)
     ing = pf.terreno.get("ingremes") or []
@@ -904,17 +904,18 @@ def derivados(p):
     cu = pf.culmann_res
     if cu:
         add("f_terreno", "Conferência do empuxo pela cunha de tentativa (terreno real)", cu["f"], "",
-            f"Coulomb/Culmann, parede lisa, φ'm = {br(cu['phi_m'], 1)}°, c'm = {br(cu['c_m'], 1)} kPa: maior empuxo "
-            f"no plano a θ = {br(cu['theta'], 1)}° (b = {br(cu['b'])} m na superfície): P'a,C = {br(cu['P'], 1)} kN/m "
-            f"contra P'a = {br(cu['Pa_rankine'], 1)} kN/m pelo Rankine acima. f = máx(1; P'a,C / P'a) = "
+            f"Coulomb/Culmann, parede lisa, φ'm = {br(cu['phi_m'], 1)}°, c'm = {br(cu['c_m'], 1)} kPa só abaixo da "
+            f"trinca de tração z_c = {br(cu['z_trinca'])} m: maior empuxo no plano a θ = {br(cu['theta'], 1)}° "
+            f"(b = {br(cu['b'])} m na superfície): P'a,C = {br(cu['P'], 1)} kN/m contra P'a = "
+            f"{br(cu['Pa_rankine'], 1)} kN/m pelo diagrama com o ω equivalente. f = máx(1; P'a,C / P'a) = "
             f"{br(cu['f'], 3)}" + (" → o diagrama de σ'a é multiplicado por f" if cu["f"] > 1 else
-                                   " → o Rankine já cobre (f = 1)"))
+                                   " → o diagrama já cobre (f = 1)"))
     for c in cam:
         if oc["omega"] > 0:
             c["Ka"] = pf.ka_atras(c["phi"])
             add(f"K_{c['i']}", f"Coeficientes de empuxo: {c['nome']}", c["Ka"], "",
-                f"Rankine com talude (ω = {br(oc['omega'], 1)}°): Ka = cos ω (cos ω − √(cos²ω − cos²φ)) / "
-                f"(cos ω + √(cos²ω − cos²φ)) e componente horizontal Ka,h = Ka · cos ω = {br(c['Ka'], 3)}; "
+                f"Coulomb com talude (ω = {br(oc['omega'], 1)}°), parede vertical lisa (δ = 0, como no GEO5): "
+                f"Ka = cos²φ / [1 + √(sen φ · sen(φ − ω) / cos ω)]² = {br(c['Ka'], 3)} (empuxo horizontal); "
                 f"na frente (fundo horizontal): Kp = tan²(45 + φ/2) = {br(c['Kp'], 3)}; Jaky: K0 = 1 − sen φ = "
                 f"{br(c['K0'], 3)}")
         else:

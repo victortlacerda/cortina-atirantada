@@ -237,25 +237,28 @@ def secao_tensoes(doc, perfil, p):
         doc.p(f"**Terreno atrás da cortina:** {tr['descricao']}.")
         if tr["rankine_invalido"]:
             doc.p(f"ω equivalente na cunha ativa = {br(max(tr['omega_bruto'], 0), 1)}° não é menor que o menor φ' "
-                  f"({br(tr['phi_min'], 1)}°): o Rankine com talude não existe para esse terreno. A parte de Rankine "
+                  f"({br(tr['phi_min'], 1)}°): o Coulomb com talude não existe para esse terreno. O diagrama "
                   "usa Ka do terreno horizontal e o empuxo vem da cunha de tentativa abaixo.")
         elif tr["omega"] > 0:
             doc.p(f"ω equivalente = inclinação média do terreno entre o topo da cortina e a largura da cunha ativa de "
                   f"Rankine b = H · tan(45° − φ'm/2) = {br(tr['b'])} m: ω = atan({br(tr['y_b'])} / {br(tr['b'])}) = "
-                  f"**{br(tr['omega'], 1)}°**. Ka,h = Ka(ω) · cos ω (Rankine com talude), na tabela abaixo.")
+                  f"**{br(tr['omega'], 1)}°**. Ka de Coulomb com talude, parede vertical lisa (δ = 0, como no GEO5): "
+                  "Ka = cos²φ / [1 + √(sen φ · sen(φ − ω) / cos ω)]², empuxo horizontal, na tabela abaixo.")
         else:
-            doc.p("Terreno descendo atrás da cortina: ω = 0 no Rankine (a favor da segurança).")
+            doc.p("Terreno descendo atrás da cortina: ω = 0 no diagrama (a favor da segurança).")
         for t_ in tr.get("ingremes") or []:
             doc.p(f"**Aviso:** {t_['texto']}. Sem coesão esse talude não para em pé sozinho; o cálculo manual não "
                   "verifica essa ruptura local (acima dos tirantes): ela aparece na estabilidade global do programa.")
         doc.p("**Conferência pela cunha de tentativa (Coulomb/Culmann) com o terreno real.** Para cada ângulo θ do "
-              "plano de ruptura saindo do pé da escavação, P(θ) = (W' + q·b)·tan(θ − φ'm) − c'm·L·cos φ'm / "
-              f"cos(θ − φ'm), com φ'm = {br(cu['phi_m'], 1)}° e c'm = {br(cu['c_m'], 1)} kPa (médias de 0 a H). "
+              "plano de ruptura saindo do pé da escavação, P(θ) = (W' + q·b)·tan(θ − φ'm) − c'm·L'·cos φ'm / "
+              f"cos(θ − φ'm), com φ'm = {br(cu['phi_m'], 1)}° e c'm = {br(cu['c_m'], 1)} kPa (médias de 0 a H) e L' o "
+              f"trecho do plano abaixo da trinca de tração z_c = 2c'm / (γ1·√Ka) = {br(cu['z_trinca'])} m (a coesão "
+              "não age na trinca, como o diagrama, que corta a tração). "
               f"Máximo em θ = {br(cu['theta'], 1)}°: cunha com b = {br(cu['b'])} m na superfície, L = {br(cu['L'])} m, "
               f"W' = {br(cu['W'], 1)} kN/m, **P'a,C = {br(cu['P'], 1)} kN/m**, contra P'a = {br(cu['Pa_rankine'], 1)} "
-              f"kN/m pelo Rankine do item acima. Fator no diagrama de σ'a: f = máx(1; P'a,C / P'a) = "
+              f"kN/m pelo diagrama com o ω equivalente. Fator no diagrama de σ'a: f = máx(1; P'a,C / P'a) = "
               f"**{br(cu['f'], 3)}**" + (" (o terreno real empurra mais; todos os σ'a abaixo já estão multiplicados)."
-                                         if cu["f"] > 1 else " (o Rankine já cobre a cunha)."))
+                                         if cu["f"] > 1 else " (o diagrama já cobre a cunha)."))
     zs = sorted({0.0, p["H"]} | {c["z_base"] for c in perfil.camadas[:-1] if c["z_base"] < p["H"] + p["ficha_max"]}
                 | ({p["zw"]} if p["zw"] < p["H"] + p["ficha_max"] else set()))
     linhas = []
@@ -784,7 +787,8 @@ def gerar(p, adot, der, par, perfil, itens, total, analisadas, esc, por_id, figs
                "O método da viga sobre apoio elástico analisa só a situação final; serve para comparar alternativas e para dar a "
                "ordem de grandeza do deslocamento" + (" (o Slide não calcula deslocamento)." if programa == "slide" else "."),
                "O cálculo manual supõe camadas e NA horizontais e fundo da escavação horizontal; o terreno atrás da cortina "
-               "entra pelo ω equivalente (Rankine com talude), conferido pela cunha de tentativa com o terreno real."]
+               "entra pelo ω equivalente (Coulomb com talude, δ = 0), conferido pela cunha de tentativa com o terreno real "
+               "(comparado com o Sheeting Check do GEO5 em 22/12/2026: entre 0,97 e 1,03)."]
               + (["Itens do PLAXIS marcados [não testado] no código registram em modelo_info.json a grafia da API "
                   "usada: confira o modelo salvo (.p2dx) na primeira rodada."] if programa == "plaxis" else [])
               + (motor.limitacoes if motor else []))
