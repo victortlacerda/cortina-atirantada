@@ -27,6 +27,7 @@ MODELO = Path(__file__).resolve().parent / "modelos" / "sheeting_check_brasil.xm
 SOLO_COESIVO = "{375322F4-635C-4314-AC86-C9DCA79BCA06}"
 SOLO_NAO_COESIVO = "{84BCBB38-8265-46BA-BC75-F152554A0131}"
 RECALQUE_EOED = "{CC5AB7A5-DDAE-4431-8A62-A67879398EBC}"   # Settlement analysis: input Eoed
+TERRENO_GERAL = "{07E95362-BB34-467D-B050-547494860EB4}"   # Terrain1D_Type terrain_general (SheetingCheck_5.dll)
 AGUA_NENHUMA = "{A3F291EC-3AAA-405B-83AF-47C27E8A7EE9}"
 AGUA_ATRAS_E_FRENTE = "{F1A31325-F3B6-4E9F-8FCA-94EBA41F6482}"
 E_ACO_TIRANTE = 210000.0     # MPa (aço do tirante; a área é ajustada para dar o EA do app)
@@ -56,6 +57,14 @@ def _val(e, tag, valor):
     if x is None:
         raise KeyError(f"{e.tag}/{tag} não existe no modelo do GEO5")
     x.set("Value", valor)
+
+
+def _terreno(p, H):
+    """Terreno atrás da cortina, do topo (0, 0) até depois da sobrecarga (None se horizontal)."""
+    from .. import terreno as TER
+    if TER.tipo_de(p) == TER.HORIZONTAL:
+        return None
+    return [(0.0, 0.0)] + TER.perfil(p, 0.0, max(p["q_x2"], 6.0 * H))
 
 
 def caso_geo5(p, item, der):
@@ -89,6 +98,7 @@ def caso_geo5(p, item, der):
     return {"H": H, "L": H + D, "D": D, "tirantes": tir, "etapas": unidas, "camadas": cams,
             "parede": {"E": E, "G": E / (2 * (1 + 0.2)), "t": t, "EI": der["EI_parede"]},
             "zw": p["zw"], "q": p["q"], "q_x1": p["q_x1"], "q_x2": p["q_x2"],
+            "terreno": _terreno(p, H),
             "estaca": {"D": p["D_estaca"], "s": p["s_estaca"], "V": der["V_estaca"]},
             "viga_coroamento": bool(alt.get("viga_topo")) and bool(der.get("k_viga"))}
 
@@ -214,6 +224,24 @@ def gerar_xml(caso, destino):
             _val(w, "Water1D_DepthBehind", num(caso["zw"], "Length_m"))
             _val(w, "Water1D_DepthFront", num(max(caso["zw"], zexc), "Length_m"))
         _val(st.find("FrontFace1D"), "FrontFace1D_DepthTerrain", num(zexc, "Length_m"))
+        # terreno atrás da cortina: forma geral (Terrain1D_InputShape) com os pontos do tipo escolhido no app
+        # [não testado no GEO5 real: GUID do tipo 'terrain_general' lido do SheetingCheck_5.dll, convenção z para
+        # baixo; o mesmo da cortina em balanço]
+        if caso.get("terreno"):
+            tr = st.find("Terrain1D")
+            tr.find("Terrain1D_Type").set("InputType", TERRENO_GERAL)
+            tr.find("Terrain1D_Type").set("Comment", "terrain_general")
+            shp = tr.find("Terrain1D_InputShape")
+            pts = shp.find("Points")
+            molde_pt = copy.deepcopy(pts[0])
+            for x in list(pts):
+                pts.remove(x)
+            for x, y in caso["terreno"]:
+                q = copy.deepcopy(molde_pt)
+                q.set("X", num(x, "Length_m"))
+                q.set("Z", num(0.0 - y, "Length_m"))   # 0.0 - y: evita "-0,00" no topo
+                pts.append(q)
+            _val(shp, "Count", str(len(caso["terreno"])))
         for tag in ("Earthquake1D", "CalculationParamsPhase", "Terrain1D", "Water1D", "FrontFace1D", "PressureDetermPhase"):
             x = st.find(tag)
             if x is not None:
