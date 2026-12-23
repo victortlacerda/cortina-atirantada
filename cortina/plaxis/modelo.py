@@ -395,7 +395,12 @@ class CortinaPlaxis:
         t0 = time.time()
         tentar(self.log, "calcular", lambda: self.g_i.calculate())
         res = []
-        for ident, f in self.fases:
+        fases = list(self.fases)
+        try:                                   # a fase inicial também: no Gravity loading o terreno pode colapsar
+            fases.insert(0, ("Initial phase", self.g_i.InitialPhase))
+        except Exception:  # noqa: BLE001
+            pass
+        for ident, f in fases:
             r = {"fase": ident, "resultado": str(valor(getattr(f, "CalculationResult", None)))}
             try:
                 r["LogInfo"] = str(valor(f.LogInfo))
@@ -420,12 +425,16 @@ def rodar_caso(s_i, g_i, caso, pasta_resultados, malha=0.05):
         tentar(m.log, "salvar resultados", lambda: g_i.save(proj), lambda: s_i.save(proj))
         fs = [r.get("SumMsf") for r in info["fases_calc"] if r.get("SumMsf")]
         info["FS"] = fs[-1] if fs else None
-        ruins = [r for r in info["fases_calc"] if r["resultado"] not in ("1", "OK", "True")]
+        ruins = [r for r in info["fases_calc"] if r["resultado"] not in ("1", "OK", "True")
+                 or r.get("LogInfo") not in (None, "0", "None")]
         info["ok"] = not ruins
         if ruins:
             r0 = ruins[0]
             info["erro"] = (f"fase {r0['fase']} não calculou (resultado {r0['resultado']}, LogInfo {r0.get('LogInfo')}); "
-                            f"{len(ruins)} fase(s) sem resultado")
+                            f"{len(ruins)} fase(s) sem resultado"
+                            + ("; LogInfo 111 = o solo colapsa (Soil body seems to collapse): confira trechos do "
+                               "terreno mais íngremes que φ' (avisos do cálculo manual) e a sobrecarga sobre eles"
+                               if any(r.get("LogInfo") == "111" for r in ruins) else ""))
     except Exception as e:  # noqa: BLE001
         info["ok"] = False
         info["erro"] = f"{type(e).__name__}: {e}"[:2000]
