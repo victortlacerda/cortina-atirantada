@@ -85,6 +85,7 @@ class Perfil:
         self.omega = self.terreno["omega"]
         self.horizontal = self.terreno["tipo"] == T.HORIZONTAL
         self.f_terreno = 1.0          # fator da cunha de tentativa (definido em culmann())
+        self.k_min = float(p.get("sigma_a_min", 0.20) or 0.0)   # σ'a,min = k_min · σ'v (como no GEO5)
         self.culmann_res = None
         if not self.horizontal:
             self.culmann()
@@ -143,7 +144,8 @@ class Perfil:
     def sigma_a(self, z):
         m = self.mat(z + 1e-9)
         ka = self.ka_atras(m["phi"])
-        return self.f_terreno * max(ka * self.sv(z) - 2 * m["c"] * math.sqrt(ka), 0.0)
+        sv = self.sv(z)
+        return max(self.f_terreno * max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0.0), self.k_min * sv)
 
     def sigma_p(self, z):
         """Passivo bruto (sem FS) na frente da cortina, abaixo do fundo."""
@@ -162,7 +164,8 @@ class Perfil:
             _, kp = self.K(m["phi"])
             ka = self.ka_atras(m["phi"])
             zs.append(z)
-            sa.append(self.f_terreno * max(ka * (self.q + sv) - 2 * m["c"] * math.sqrt(ka), 0.0))
+            sa.append(max(self.f_terreno * max(ka * (self.q + sv) - 2 * m["c"] * math.sqrt(ka), 0.0),
+                          self.k_min * (self.q + sv)))
             sp.append(kp * svp + 2 * m["c"] * math.sqrt(kp) if z >= self.H - 1e-9 else 0.0)
             uw.append(self.u_atras(z) - self.u_frente(z))
             sv += self.gam(z + DZ / 2) * DZ

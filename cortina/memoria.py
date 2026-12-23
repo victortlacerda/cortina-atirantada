@@ -269,7 +269,7 @@ def secao_tensoes(doc, perfil, p):
             m = perfil.mat(zz)
             ka = perfil.ka_atras(m["phi"])
             sv = perfil.sv(z)
-            sa = perfil.f_terreno * max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0)
+            sa = max(perfil.f_terreno * max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0), perfil.k_min * sv)
             linhas.append([br(z), m["nome"], br(ka, 3), br(sv, 1), br(sa, 1), br(perfil.u_atras(z), 1)])
     # sem repetidos
     vistos, tab = set(), []
@@ -287,6 +287,10 @@ def secao_tensoes(doc, perfil, p):
           f"Empuxo d'água líquido de 0 a H: P_w = **{br(Pw, 1)} kN/m**.")
     doc.p("Empuxo ativo efetivo de Rankine em cada profundidade, com coesão:")
     doc.eq(r"\sigma'_a = K_a\,(q + \sigma'_v) - 2\,c'\sqrt{K_a} \geq 0, \qquad K_a = \tan^2\!\left(45^\circ - \frac{\varphi'}{2}\right)")
+    if perfil.k_min > 0:
+        doc.p(f"Empuxo mínimo: onde a coesão zera ou reduz muito o empuxo (perto do topo), σ'a ≥ σ'a,min = "
+              f"{br(perfil.k_min, 2)} · (q + σ'v), como o Minimum dimensioning pressure do GEO5 (0,20 na configuração "
+              "Brasil). A tabela e P'a acima já usam esse mínimo.")
     doc.p(f"Diagrama aparente: p_a = ({br(p['fator_aparente'])} · {br(Pa, 1)} + {br(Pw, 1)}) / {br(p['H'])} = **{br(pap, 2)} kPa**.")
     doc.eq(r"p_a = \frac{f \cdot P'_a + P_w}{H} = \frac{" + f"{L(p['fator_aparente'])} \\cdot {L(Pa, 1)} + {L(Pw, 1)}}}{{{L(p['H'])}}}"
            + f" = {L(pap, 2)}\\ \\text{{kPa}}")

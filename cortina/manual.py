@@ -1,7 +1,7 @@
 """Cálculo manual de pré-dimensionamento de uma alternativa de cortina atirantada.
 
 Método (o mesmo do memorial dos pacotes anteriores, agora com N camadas e água):
-1. empuxo ativo de Rankine com coesão: σ'a = Ka (q + σ'v) − 2c'√Ka ≥ 0 (peso submerso abaixo do NA);
+1. empuxo ativo de Rankine com coesão: σ'a = Ka (q + σ'v) − 2c'√Ka ≥ σ'a,min = 0,20 (q + σ'v) (mínimo do GEO5; peso submerso abaixo do NA);
 2. diagrama aparente retangular: p_a = (fator · P'a + P_w) / H, com P'a = ∫σ'a dz e P_w = ∫u dz de 0 a H;
 3. carga de cada linha (kN/m) pela área de influência no diagrama aparente; com uma linha só, pelo
    equilíbrio horizontal do apoio livre;

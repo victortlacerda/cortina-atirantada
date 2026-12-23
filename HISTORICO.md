@@ -237,3 +237,5 @@ pasta; "Salvar projeto" grava em `projetos/` e ele passa a aparecer na lista.
 - Tela: figuras do terreno, corte com o terreno, cotas editáveis em verde (H, ficha, q, ω, h, a, b, α) e vista 3D
   que gira com o mouse.
 - Testes falsos: novo `teste_terreno_falso.py` (empuxo, Slide e PLAXIS com terreno) e os anteriores.
+
+- 23/12/2026: empuxo ativo mínimo σ'a,min = 0,20·(q + σ'v) no cálculo manual (campo "sigma_a_min", padrão 0,20, como o Minimum dimensioning pressure do GEO5; 0 desliga), aprovado pelo Victor. Comparado ao Ta,z do Sheeting Check nas mesmas profundidades: horizontal 1,00; inclinado 0,99; sobe e desce 1,00; degrau 0,98; berma 1,05. PLAXIS real com terreno: inclinado 25°/2 m com q = 10 OK (FS 1,69); degrau de 2 m colapsa na fase inicial (LogInfo 111), agora conferida.

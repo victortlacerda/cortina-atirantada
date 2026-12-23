@@ -248,6 +248,10 @@ CAMPOS = [
       "Resistência ao cisalhamento de uma estaca. Com 0, o programa calcula só a parcela do concreto pela NBR 6118 "
       "(modelo I, sem estribos) e mostra a conta. No Slide é a resistência do suporte Micro Pile."),
     # 7. empuxo
+    C("sigma_a_min", "empuxo", "Empuxo ativo mínimo σ'a,min / σ'v (Minimum dimensioning pressure no GEO5)", "", 0.20,
+      "Onde a coesão zera ou reduz muito o empuxo ativo (perto do topo), o diagrama usa no mínimo esta fração da "
+      "tensão vertical efetiva: σ'a ≥ σ'a,min/σ'v · σ'v. 0,20 é o valor da configuração do GEO5 (Brasil) e o usual de "
+      "projeto; use 0 para o Rankine/Coulomb puro.", minimo=0.0, maximo=1.0),
     C("fator_aparente", "empuxo", "Fator do diagrama aparente", "", 1.3,
       "Empuxo total de projeto = fator · empuxo ativo de Rankine, distribuído como retângulo (diagrama aparente de "
       "Terzaghi e Peck para cortinas com várias linhas de apoio)."),
