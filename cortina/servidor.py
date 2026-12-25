@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import entrada as E
 from . import fluxo as F
+from . import planilha_ensaios as PE
 
 RAIZ = Path(__file__).resolve().parents[1]
 INTERFACE = RAIZ / "interface"
@@ -157,6 +158,18 @@ def criar_handler(programa, trabalho):
             if u.path == "/api/tirantes":
                 from . import catalogo_tirantes as K
                 return self._json({"tirantes": K.TIRANTES, "notas": (K.__doc__ or "").strip()})
+            if u.path == "/api/planilha_padrao_SPT.xlsx":
+                try:
+                    dados = PE.modelo("spt")
+                except PE.ErroPlanilha as e:
+                    return self._json({"erro": str(e)}, 500)
+                self.send_response(200)
+                self.send_header("Content-Type", PE.TIPO_XLSX)
+                self.send_header("Content-Disposition", f'attachment; filename="{PE.NOME_MODELO["spt"]}"')
+                self.send_header("Content-Length", str(len(dados)))
+                self.end_headers()
+                self.wfile.write(dados)
+                return None
             if u.path == "/api/esquema":
                 return self._json(E.esquema(programa))
             if u.path == "/api/status":
@@ -194,6 +207,11 @@ def criar_handler(programa, trabalho):
                     adot = [dict(a, rot=E.so_programa(a["rot"], programa), conta=E.so_programa(a["conta"], programa))
                             for a in adot if E.so_programa(a["rot"], programa)]
                 return self._json({"erros": [], "adotados": adot})
+            if u.path == "/api/ler_spt":
+                try:
+                    return self._json({"ensaios": PE.ler_base64(d.get("arquivo"), "spt")})
+                except PE.ErroPlanilha as e:
+                    return self._json({"erro": str(e)}, 400)
             if u.path == "/api/salvar":
                 nome = re.sub(r"[^\w\-]+", "_", d.get("nome") or "projeto").strip("_") or "projeto"
                 E.gravar(dict(d, programa=programa), PROJETOS / f"{nome}.json")

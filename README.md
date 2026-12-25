@@ -38,7 +38,7 @@ Linha de comando: `python programa_plaxis.py --projeto exemplos\exemplo_generico
 ## Entradas (todas informadas pelo usuário)
 
 Identificação; escavação H e sobrecarga; nível d'água; **camadas de solo** (tipo, espessura, γ, c', φ', NSPT,
-E opcional, ν); sondagem; estaca (diâmetro, espaçamento, fck, M_Rd); **viga de coroamento (com viga é o padrão;
+E opcional, ν); sondagem (digitada ou importada da planilha padrão .xlsx, que se baixa na própria seção); estaca (diâmetro, espaçamento, fck, M_Rd); **viga de coroamento (com viga é o padrão;
 1.ª linha na viga ou abaixo dela em longarina própria; sem viga como caso especial)**; tirantes (linhas, cotas, vão, inclinação, cordoalhas, protensão); bulbo (diâmetro,
 **pressão de injeção**, correlação de q_s, FS do bulbo); trecho livre (cunha ativa 45°+φ/2 e folgas);
 ficha (**FS do passivo**, folga); critérios de aceitação (FS mínimo, δ/H); preços unitários; opções do PLAXIS
