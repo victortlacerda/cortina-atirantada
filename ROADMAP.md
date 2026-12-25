@@ -52,6 +52,6 @@ Legenda: [x] feito · [ ] a fazer · **prioridade** em negrito.
 - [ ] Rodar PLAXIS e Slide para o mesmo projeto e comparar LEM × FEM numa memória única.
 
 ## Interface e relatórios
-- [ ] Importar sondagem de planilha (xlsx/csv).
+- [x] Importar sondagem de planilha (.xlsx), com planilha padrão para baixar no app.
 - [ ] Gráficos de FS × custo e δ × custo na página de resultados.
 - [ ] Desenho DXF da alternativa escolhida.

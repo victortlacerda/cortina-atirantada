@@ -102,6 +102,9 @@ function linhaCamada(cm) {
   return tr;
 }
 
+// planilha .xlsx escolhida pelo usuário, em base64, para o servidor ler
+const base64 = (arq) => new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(l.result.split(",")[1] || ""); l.onerror = () => falha(l.error); l.readAsDataURL(arq); });
+
 function tabelaSondagem(son) {
   const t = el("table", { class: "tab", id: "tab-sondagem" });
   t.append(el("tr", {}, el("th", {}, "Profundidade (m)"), el("th", {}, "N_SPT"), el("th", {}, "Remover")));
@@ -114,7 +117,26 @@ function tabelaSondagem(son) {
   };
   for (const s of son) t.append(linha(s));
   const add = el("button", { class: "sec peq", onclick: (e) => { e.preventDefault(); t.append(linha({})); } }, "+ ensaio");
-  return el("div", {}, t, el("p", {}, add, " Uma linha por metro de sondagem (N dos 30 cm finais). Deixe vazio para usar o N de cada camada."));
+  const aviso = el("p", { class: "dica", id: "aviso-planilha", role: "status" });
+  const usar = (s) => {
+    if (t.querySelector("tr.spt") && !confirm("Trocar a sondagem que está na tela pela da planilha?")) return;
+    t.querySelectorAll("tr.spt").forEach((tr) => tr.remove());
+    s.pontos.forEach((p) => t.append(linha({ prof: String(p.prof).replace(".", ","), N: String(p.N).replace(".", ",") })));
+    aviso.className = "ok"; aviso.textContent = `Sondagem ${s.nome} importada: ${s.pontos.length} valores de N_SPT.` +
+      ([...document.querySelectorAll("tr.camada [data-k=NSPT]")].some((i) => i.value.trim()) ? " Nas camadas com N_SPT médio preenchido (seção 3), o E é estimado por esse N, não pela sondagem." : ""); agendar();
+  };
+  const arq = el("input", { type: "file", id: "arq-planilha", accept: ".xlsx", hidden: "", onchange: async () => {
+    if (!arq.files[0]) return;
+    let r; try { r = await api("/api/ler_spt", { arquivo: await base64(arq.files[0]) }); } catch (e) { r = { erro: "Sem resposta do programa. A janela preta ainda está aberta?" }; }
+    arq.value = "";
+    if (r.erro) { aviso.className = "nok"; aviso.textContent = r.erro; return; }
+    if (r.ensaios.length === 1) return usar(r.ensaios[0]);
+    aviso.className = "dica"; aviso.textContent = "A planilha tem mais de uma sondagem. Qual usar? ";
+    r.ensaios.forEach((s) => aviso.append(el("button", { class: "sec peq", onclick: (e) => { e.preventDefault(); usar(s); } }, s.nome), " "));
+  } });
+  const planilha = el("p", {}, el("a", { class: "botao-link", href: "/api/planilha_padrao_SPT.xlsx", download: "" }, "Baixar planilha padrão (.xlsx)"), " ",
+    el("button", { class: "sec peq", id: "importar-planilha", onclick: (e) => { e.preventDefault(); arq.click(); } }, "Importar planilha (.xlsx)"), arq);
+  return el("div", {}, planilha, aviso, t, el("p", {}, add, " Uma linha por metro de sondagem (N dos 30 cm finais). Deixe vazio para usar o N de cada camada."));
 }
 
 function montarFormulario(proj) {
