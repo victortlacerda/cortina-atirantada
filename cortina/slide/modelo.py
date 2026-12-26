@@ -257,11 +257,11 @@ def _cargas(geo, sob):
     cortes.append(sob["x2"])
     y = lambda x: _y_em(lado, x)
     forcas = [{"tipo": 0, "x1": a, "y1": round(y(a), 6), "x2": b, "y2": round(y(b), 6),
-               # o ângulo da Distributed Load do Slide é medido a partir do próprio trecho: vertical = 270° + β
-               # (com 270° num talude a carga ficava normal ao talude; achado da cortina em balanço no Slide real).
-               # q vai por metro ao longo do terreno, como no PLAXIS: num talude de β isso é q / cos β por metro na
-               # horizontal, um pouco a favor da segurança
-               "ang": round((270.0 + math.degrees(math.atan2(y(b) - y(a), b - a))) % 360, 6), "q": sob["q"]}
+               # Distributed Load vertical: ângulo 270° absoluto (conferido em 26/12/2026 no Slide real pelo muro de
+               # gravidade contra um Bishop refeito à parte: 0,2 %; os 270° + β de 22/12 davam FS errado). A carga do
+               # Slide é por metro do trecho e a sobrecarga q é por metro na horizontal: no trecho de inclinação β
+               # vai q · cos β (mesma força total q · Δx; num degrau vertical, zero)
+               "ang": 270.0, "q": round(sob["q"] * abs(math.cos(math.atan2(y(b) - y(a), b - a))), 6)}
               for a, b in zip(cortes, cortes[1:])]
     return forcas, [{"ini": 0, "fim": len(forcas) - 1, "q": sob["q"]}]
 
