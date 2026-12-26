@@ -263,7 +263,8 @@ def _cargas(geo, sob):
                # vai q · cos β (mesma força total q · Δx; num degrau vertical, zero)
                "ang": 270.0, "q": round(sob["q"] * abs(math.cos(math.atan2(y(b) - y(a), b - a))), 6)}
               for a, b in zip(cortes, cortes[1:])]
-    return forcas, [{"ini": 0, "fim": len(forcas) - 1, "q": sob["q"]}]
+    # um grupo por trecho: o grupo do Slide leva um só valor (params), e cada trecho tem o seu q · cos β
+    return forcas, [{"ini": i, "fim": i, "q": f["q"]} for i, f in enumerate(forcas)]
 
 
 def grelha_circular(caso):
@@ -362,7 +363,7 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
         reg.conferir("NA (nº de pontos)", len(caso["nivel_agua"]), len(modelo["na"]))
     if caso["sobrecarga"]:
         q_lido = [float(x) for x in re.findall(r"(?m)^\s*\d+ type: 0 .*? load: (\S+)", C._bloco(sli, "forces"))]
-        reg.conferir("sobrecarga (kPa por trecho)", [caso["sobrecarga"]["q"]] * len(geo["forcas"]), q_lido)
+        reg.conferir("sobrecarga (kPa por trecho)", [f["q"] for f in geo["forcas"]], q_lido)
     if reg.info["erros"]:
         raise ErroModelo("leitura de volta não confere: " + "; ".join(reg.info["erros"][:5]))
     P.gravar_slim(BASE_SLIM, Path(destino), sli)

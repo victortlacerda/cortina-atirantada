@@ -43,6 +43,8 @@ pasta = Path(RAIZ / r["arquivos"]["html"]).parents[1]
 assert list(pasta.rglob("*_3d.png")), "sem vista 3D"
 casos = [json.loads(a.read_text(encoding="utf-8")) for a in pasta.rglob("resultados.json")]
 assert casos and any(max(y for _, y in c["caso"]["terreno"]) > 1.9 for c in casos if c.get("caso")), "Slide sem terreno"
+assert all(c.get("status") == "OK" for c in casos), [(c.get("status"), c.get("erros")) for c in casos]
+sli = (pasta / "casos").rglob("modelo_info.json")
 
 from cortina.plaxis.motor import MotorPlaxis  # noqa: E402
 q = E.padrao("plaxis")

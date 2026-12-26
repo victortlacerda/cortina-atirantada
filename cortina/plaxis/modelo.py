@@ -425,7 +425,9 @@ def rodar_caso(s_i, g_i, caso, pasta_resultados, malha=0.05):
         tentar(m.log, "salvar resultados", lambda: g_i.save(proj), lambda: s_i.save(proj))
         fs = [r.get("SumMsf") for r in info["fases_calc"] if r.get("SumMsf")]
         info["FS"] = fs[-1] if fs else None
-        ruins = [r for r in info["fases_calc"] if r["resultado"] not in ("1", "OK", "True")
+        ruins = [r for r in info["fases_calc"]
+                 if (r["resultado"] not in ("1", "OK", "True") and not (r["fase"] == "Initial phase"
+                                                                       and r["resultado"] == "None"))
                  or r.get("LogInfo") not in (None, "0", "None")]
         info["ok"] = not ruins
         if ruins:
