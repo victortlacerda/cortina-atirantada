@@ -5,7 +5,7 @@ PLAXIS), topo inclinado de (0; 0) a (4; 3): comprimento 5 m, Δx = 4 m. Line loa
 com ν = 0, a tensão vertical no fundo é uniforme e vale a força total / 4:
   por metro da linha  → F = 10 · 5 = 50 kN/m → σ'yy = −12,5 kPa
   por metro horizontal → F = 10 · 4 = 40 kN/m → σ'yy = −10,0 kPa
-Uso: python plaxis_lineload_inclinado.py 10000   (PLAXIS Input aberto com o servidor de scripts nessa porta)"""
+Uso: python plaxis_lineload_inclinado.py 10020 10022   (portas do servidor de scripts do Input e do Output)"""
 import sys
 from pathlib import Path
 
@@ -24,6 +24,7 @@ senha = ler_senha(p)
 s_i, g = conectar(porta, senha)
 s_i.new()
 g.SoilContour.initializerectangular(-1, -10, 5, 4)
+g.gotostructures()                      # o polígono de solo se cria no modo Structures
 pol = achar(g.polygon((0, -10), (4, -10), (4, 3), (0, 0)), "Polygon")
 solo = g.Soils[-1]
 mat = g.soilmat()
@@ -35,21 +36,26 @@ definir(log, mat, "gammaSat", 0.0)
 definir(log, mat, "ERef", 10000.0, ("Eref",))
 definir(log, mat, "nu", 0.0)
 g.setmaterial(solo, mat)
-g.gotostructures()
 ll = achar(g.lineload((0, 0), (4, 3)), "LineLoad")
 definir(log, ll, "qy_start", -10.0, ("qy_start_ref", "qy"))
 g.gotomesh()
 g.mesh(0.06)
 g.gotostages()
+for so in g.Soils:                      # o polígono de solo começa inativo nas fases
+    g.activate(so, g.InitialPhase)
 f1 = g.phase(g.InitialPhase)
+for so in g.Soils:
+    g.activate(so, f1)
 ativar(log, g, ll, f1, "Line load")
 g.calculate()
 print("fases:", [(valor(f.Identification), valor(f.CalculationResult), valor(f.LogInfo)) for f in g.Phases])
 arq = RAIZ / "resultados" / "plaxis_lineload_inclinado" / "lineload.p2dx"
 arq.parent.mkdir(parents=True, exist_ok=True)
 g.save(str(arq))
-porta_o = int(valor(g.view(f1)))
-s_o, g_o = conectar(porta_o, senha)
+# o Output pela porta do 2º argumento (aberto à parte com --AppServerPort), com o projeto já salvo
+s_i.close()
+s_o, g_o = conectar(int(sys.argv[2]), senha)
+s_o.open(str(arq))
 fo = [f for f in g_o.Phases][-1]
 syy = g_o.ResultTypes.Soil.SigyyE
 for x in (0.5, 2.0, 3.5):
