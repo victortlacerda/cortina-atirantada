@@ -304,8 +304,13 @@ class CortinaPlaxis:
             tras = caso.get("terreno_tras") or [(0.0, 0.0), (xmax, 0.0)]
             xs = [sc["x1"]] + sorted({x for x, _ in tras if sc["x1"] + 1e-6 < x < sc["x2"] - 1e-6}) + [sc["x2"]]
             for a_, b_ in zip(xs, xs[1:]):
-                c_ = achar(g.lineload((a_, y_terreno(tras, a_)), (b_, y_terreno(tras, b_))), "LineLoad")
-                tentar(log, "qy da sobrecarga", lambda c_=c_: definir(log, c_, "qy_start", -sc["q"], ("qy_start_ref", "qy")))
+                ya, yb = y_terreno(tras, a_), y_terreno(tras, b_)
+                c_ = achar(g.lineload((a_, ya), (b_, yb)), "LineLoad")
+                # o Line load do PLAXIS é por metro da linha (conferido em 26/12/2026 no PLAXIS 2D real: coluna
+                # elástica com topo a 36,9°, qy = −10 deu σ'yy = −12,5 kPa no fundo = 10 · 5 m / 4 m) e q é por metro
+                # na horizontal: no trecho inclinado β vai q · cos β (mesma força q · Δx; num degrau vertical, zero)
+                qy = -sc["q"] * (b_ - a_) / math.hypot(b_ - a_, yb - ya)
+                tentar(log, "qy da sobrecarga", lambda c_=c_, qy=qy: definir(log, c_, "qy_start", qy, ("qy_start_ref", "qy")))
                 self.cargas.append(c_)
             self.nomes["sobrecarga"] = [nome_de(c_) for c_ in self.cargas]
 
