@@ -333,6 +333,24 @@ def composicao(r, s_horiz, par):
     return [it + [it[1] * it[3]] for it in itens]
 
 
+def alertas(r, w=None):
+    """Avisos do cálculo manual que não reprovam a alternativa: (1) margem com o menor q_s da lista abaixo de 1 e
+    (2) força final do tirante pelo método da viga sobre apoio elástico acima de T_adm (menor entre aço e bulbo)."""
+    saida = []
+    for li in r["linhas"]:
+        if li["margem_pess"] < 1:
+            saida.append(f"{li['nome']}: com o menor q_s da lista ({_v(li['qs_pess'])} kPa) a capacidade admissível fica em "
+                         f"{_v(li['margem_pess'])} da carga de projeto")
+    for li in r["linhas"]:
+        T = ((w or {}).get("forcas_tirantes") or {}).get(li["nome"])
+        Ta = min(li["T_adm_aco"], li["T_adm_bulbo"])
+        if T and T > Ta * 1.0001:
+            saida.append(f"{li['nome']}: força final pelo método da viga sobre apoio elástico {_v(round(T, 1))} kN acima de "
+                         f"T_adm = {_v(Ta)} kN ({_v(round((T / Ta - 1) * 100, 1))} % a mais; "
+                         f"{'bulbo' if li['T_adm_bulbo'] < li['T_adm_aco'] else 'aço'})")
+    return saida
+
+
 def custo(r, alt, par):
     comp = composicao(r, alt["s"], par)
     sub = [c[4] for c in comp]

@@ -344,7 +344,7 @@ def linha_triagem(item):
     d.update({"id": a["id"], "fator_carga": a.get("fator_carga", 1.0), "ficha": r["D"], "Dmin": r["Dmin"],
               "M_est": r["M_estaca"], "M_viga": w.get("M_max_estaca"), "u_max_mm": w.get("u_max_mm"),
               "delta_H_pct": w.get("delta_H_pct"), "robustez": r["robustez"], "custo": r["custo"]["total"],
-              "alerta": "; ".join(r["motivos"]), "descricao": descrever(a, r)})
+              "alerta": "; ".join(r["motivos"] + M.alertas(r, w)), "descricao": descrever(a, r)})
     return d
 
 

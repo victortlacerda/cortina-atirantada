@@ -72,7 +72,8 @@ def montar_caso(p, item, der, ident, pess=False):
     cams, z = [], 0.0
     for i, cm in enumerate(p["camadas"]):
         cams.append({"chave": f"C{i + 1}", "nome": cm["nome"], "slot": i + 1, "y_topo": -z, "y_base": -(z + cm["espessura"]),
-                     "c": cm["c"], "phi": cm["phi"], "gamma": cm["gamma"], "cor": CORES[i % len(CORES)]})
+                     "c": cm["c"], "phi": cm["phi"], "gamma": cm["gamma"],
+                     "gamma_sat": cm["gamma_sat"], "cor": CORES[i % len(CORES)]})
         z += cm["espessura"]
     cams = [c for c in cams if c["y_topo"] > ymin + 1e-6]
     cams[-1]["y_base"] = ymin
@@ -178,8 +179,21 @@ def regioes(caso):
     return saida
 
 
+def _sat(sli, mats):
+    """Saturated Unit Weight (peso abaixo do NA) em cada material: 'uwbwt: γsat' logo depois de 'uw:' (token lido pelo
+    aslidew.exe do Slide 6.0; conferido nos apps solo-grampeado e estabilidade-taludes)."""
+    def troca(m):
+        mt = next((x for x in mats.values() if x["slot"] == int(m.group(1))), None)
+        if not mt or mt.get("gamma_sat") is None:
+            return m.group(0)
+        linha = re.sub(r"\s*uwbwt: \S+", "", m.group(0))
+        return linha.replace(f"uw: {P.fmt(mt['gamma'])}", f"uw: {P.fmt(mt['gamma'])} uwbwt: {P.fmt(mt['gamma_sat'])}", 1)
+    return re.sub(r"(?m)^  soil(\d+) = type:.*$", troca, sli)
+
+
 def materiais(caso):
-    m = {c["chave"]: {"slot": c["slot"], "c": c["c"], "phi": c["phi"], "gamma": c["gamma"], "cor": c["cor"],
+    m = {c["chave"]: {"slot": c["slot"], "c": c["c"], "phi": c["phi"], "gamma": c["gamma"],
+                      "gamma_sat": c["gamma_sat"], "cor": c["cor"],
                       "nome": c["nome"]} for c in caso["camadas"]}
     est = caso["estaca"]
     if est["modelo"].startswith("volume"):
@@ -330,6 +344,7 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
     sli = re.sub(r"(?m)^  Support (\d+)(    red:)",
                  lambda m: f"  {sups[int(m.group(1)) - 1]['nome']}{m.group(2)}" if int(m.group(1)) <= len(sups)
                  else m.group(0), sli)
+    sli = _sat(sli, mats)
     # leitura de volta
     modelo = C.ler_modelo(sli)
     reg.conferir("direção", "right to left", modelo["direcao"])
@@ -347,6 +362,9 @@ def gerar(caso, busca_nome, destino, reg: Registro | None = None):
             continue
         lido = {c: float(re.search(rf"\b{c}:\s*(\S+)", lin).group(1)) for c in ("c", "phi", "uw")}
         reg.conferir(f"material {m['nome']}", {"c": m["c"], "phi": m["phi"], "uw": m["gamma"]}, lido)
+        if m.get("gamma_sat") is not None:
+            uwb = re.search(r"\buwbwt:\s*(\S+)", lin)
+            reg.conferir(f"material {m['nome']}: Saturated Unit Weight", m["gamma_sat"], float(uwb.group(1)) if uwb else None)
     tipos, lidos = ler_suportes(sli)
     reg.conferir("número de suportes", len(sups), len(lidos))
     for s, l in zip(sups, lidos):

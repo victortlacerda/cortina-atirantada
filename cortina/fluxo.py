@@ -76,6 +76,7 @@ def verificar(res, item, p, par):
     v["levantamento_mm"] = res.get("levantamento_mm")
     v["tirantes"] = res.get("tirantes") or []
     v["avisos"] += [f"solução própria: {a}" for a in (item["manual"].get("avisos_usuario") or [])]
+    v["avisos"] += M.alertas(item["manual"], w)
     if v["FS"] is None:
         v["motivos"].append("sem FS")
     elif v["FS"] < p["FS_min"]:
@@ -550,7 +551,8 @@ def montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, past
                     "descricao": it.get("descricao", ""), "custo": h["custo"], "FS": h["v"]["FS"],
                     "delta_H_pct": h["v"]["delta_H_pct"], "u_max_mm": h["v"]["u_max_mm"],
                     "delta_fonte": h["v"]["delta_fonte"], "M_max": h["v"]["M_max"],
-                    "aprovado": h["v"]["aprovado"], "motivos": h["v"]["motivos"]})
+                    "aprovado": h["v"]["aprovado"], "motivos": h["v"]["motivos"],
+                    "alertas": M.alertas(it["manual"], it.get("viga")) if it else []})
     if not analisadas:   # só triagem: as 30 mais baratas com a estimativa da viga
         for x in sorted(itens, key=lambda x: x["manual"]["custo"]["total"])[:30]:
             w = x.get("viga") or {}
@@ -558,8 +560,11 @@ def montar_resumo(p, programa, itens, total, analisadas, esc, por_id, arqs, past
                         "descricao": x["descricao"], "custo": x["manual"]["custo"]["total"], "FS": None,
                         "delta_H_pct": w.get("delta_H_pct"), "u_max_mm": w.get("u_max_mm"),
                         "delta_fonte": "método da viga sobre apoio elástico", "M_max": w.get("M_max_estaca"),
-                        "aprovado": None, "motivos": x["manual"]["motivos"]})
+                        "aprovado": None, "motivos": x["manual"]["motivos"],
+                        "alertas": M.alertas(x["manual"], w)})
     return {"programa": programa, "nome": p["nome"], "pasta": rel(pasta), "combinacoes": total, "fecham": len(itens),
-            "analisadas": tab, "escolhas": {k: {"id": v, "descricao": (por_id.get(v) or {}).get("descricao", "")}
+            "analisadas": tab, "escolhas": {k: {"id": v, "descricao": (por_id.get(v) or {}).get("descricao", ""),
+                                                "alertas": M.alertas(por_id[v]["manual"], por_id[v].get("viga"))
+                                                if v in por_id else []}
                                             for k, v in esc.items()},
             "arquivos": {k: rel(v) for k, v in arqs.items() if v}, "segundos": round(dt)}

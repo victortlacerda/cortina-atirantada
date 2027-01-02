@@ -591,7 +591,8 @@ function mostrarResultado(rs) {
     : { mais_economica: "Mais econômica", equilibrada: "Equilibrada", mais_conservadora: "Mais conservadora" };
   for (const k of Object.keys(tit)) {
     const e = rs.escolhas[k];
-    esc.append(el("div", { class: "cartao" }, el("h3", {}, tit[k]), e ? el("div", {}, el("b", {}, e.id), el("div", {}, e.descricao))
+    esc.append(el("div", { class: "cartao" }, el("h3", {}, tit[k]), e ? el("div", {}, el("b", {}, e.id), el("div", {}, e.descricao),
+      (e.alertas || []).length ? el("div", { class: "nok" }, "Atenção: " + e.alertas.join("; ")) : null)
       : el("div", { class: "nok" }, "nenhuma aprovada")));
   }
   d.append(esc);
@@ -599,6 +600,7 @@ function mostrarResultado(rs) {
   t.append(el("tr", {}, ...["Caso", "Variante", "Custo (R$/m)", "FS", "δ máx (mm)", "δ/H (%)", "δ calculado por", "M (kN·m/estaca)", "Situação", "Descrição"].map((x) => el("th", {}, x))));
   for (const a of rs.analisadas) {
     const sit = a.aprovado === null ? "triagem" : a.aprovado ? "aprovada" : "reprovada: " + a.motivos.join(", ");
+    const al = (a.alertas || []).length ? ` (${a.alertas.length} alerta${a.alertas.length > 1 ? "s" : ""})` : "";
     const cod = el("a", { href: "#", title: "acrescentar à memória de alternativas específicas", onclick: (e) => {
       e.preventDefault(); const inp = $("#alts-memoria");
       const atual = inp.value.split(/[,;\s]+/).filter(Boolean);
@@ -608,7 +610,7 @@ function mostrarResultado(rs) {
       inp.scrollIntoView({ block: "center" }); } }, a.id);
     t.append(el("tr", {}, el("td", {}, cod), el("td", {}, a.variante || ""), el("td", {}, br(a.custo, 0)), el("td", {}, br(a.FS, 3)),
       el("td", {}, br(a.u_max_mm, 1)), el("td", {}, br(a.delta_H_pct, 3)), el("td", {}, a.delta_fonte),
-      el("td", {}, br(a.M_max, 0)), el("td", { class: a.aprovado ? "ok" : a.aprovado === false ? "nok" : "" }, sit),
+      el("td", {}, br(a.M_max, 0)), el("td", { class: a.aprovado ? "ok" : a.aprovado === false ? "nok" : "", title: (a.alertas || []).join("; ") }, sit + al),
       el("td", {}, a.descricao)));
   }
   d.append(t);

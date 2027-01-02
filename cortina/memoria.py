@@ -127,7 +127,8 @@ def secao_adotados(doc, adot, motor, p, der):
              for a in adot if outro not in a["rot"]])
     doc.h(2, "Premissas do método manual (pré-dimensionamento)")
     doc.lista([
-        "Empuxo ativo de Rankine com coesão: σ'a = Ka (q + σ'v) − 2 c' √Ka ≥ 0; peso submerso abaixo do NA.",
+        f"Empuxo ativo de Rankine com coesão: σ'a = Ka (q + σ'v) − 2 c' √Ka, no mínimo {br(p['sigma_a_min'], 2)} (q + σ'v); "
+        "peso submerso abaixo do NA.",
         f"Diagrama aparente retangular (Terzaghi e Peck; FHWA GEC-4): p_a = (fator · P'a + P_w) / H, fator = {br(p['fator_aparente'])}.",
         "Carga horizontal de cada linha pela área de influência no diagrama aparente: do meio do vão de cima ao meio do "
         "vão de baixo (a 1.ª linha começa no topo; a última vai até o meio do trecho até o fundo).",
@@ -269,7 +270,7 @@ def secao_tensoes(doc, perfil, p):
             m = perfil.mat(zz)
             ka = perfil.ka_atras(m["phi"])
             sv = perfil.sv(z)
-            sa = max(perfil.f_terreno * max(ka * sv - 2 * m["c"] * math.sqrt(ka), 0), perfil.k_min * sv)
+            sa = perfil.ativo(ka, sv, m["c"])
             linhas.append([br(z), m["nome"], br(ka, 3), br(sv, 1), br(sa, 1), br(perfil.u_atras(z), 1)])
     # sem repetidos
     vistos, tab = set(), []
@@ -548,6 +549,10 @@ def passo_a_passo(doc, num, titulo, item, p, par, perfil, res_prog, figs, pasta=
         doc.tab(["Tirante", "Protensão (kN)", "Força final pelo método da viga sobre apoio elástico (kN)", "T_adm (kN)"],
                 [[li["nome"], br(li["protensao"], 0), br(w["forcas_tirantes"].get(li["nome"]), 1),
                   br(min(li["T_adm_aco"], li["T_adm_bulbo"]), 1)] for li in r["linhas"]])
+    al = MAN.alertas(r, w)
+    if al:
+        doc.p("Alertas do cálculo manual (não reprovam a alternativa; confira antes de adotar):")
+        doc.lista([a + "." for a in al])
     doc.h(2, f"{num}.8 Resultado do programa e verificações")
     if not res_prog:
         doc.p("Esta alternativa não foi calculada no programa (só triagem).")

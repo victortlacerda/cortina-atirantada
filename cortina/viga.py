@@ -41,8 +41,8 @@ def calcular(perfil, r, alt, par, kh_camadas, dz=0.1, detalhe=False):
         k0 = 1 - math.sin(math.radians(m["phi"]))
         c = m["c"]
         sv = perfil.sv(z)
-        s0r[i] = max(k0, kat) * sv
-        sar[i] = max(kat * sv - 2 * c * math.sqrt(kat), 0.0)
+        sar[i] = perfil.ativo(kat, sv, c)         # com o empuxo mínimo, igual ao da triagem
+        s0r[i] = max(max(k0, kat) * sv, sar[i])
         spr[i] = kp * sv + 2 * c * math.sqrt(kp)
         if z >= H - 1e-9:
             sve = perfil.sv_integral(H, z, "frente")

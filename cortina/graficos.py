@@ -174,7 +174,7 @@ def esforcos_alternativa(p, item, par, perfil, analisadas, pasta, pf, pref):
         pr = w["pressoes"]
         z = pr["z"]
         fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 6.2), sharey=True)
-        a1.plot(pr["ativo_atras"], z, color=EF.VERMELHO, lw=1.2, ls="--", label="ativo de Rankine σ'a")
+        a1.plot(pr["ativo_atras"], z, color=EF.VERMELHO, lw=1.2, ls="--", label="ativo de Rankine σ'a (com o mínimo)")
         a1.plot(pr["repouso_atras"], z, color=EF.CINZA, lw=1.0, ls=":", label="repouso K0·σ'v")
         a1.plot(pr["atras"], z, color=EF.CORES[0], lw=1.8, label="mobilizado (método da viga sobre apoio elástico)")
         a1.plot(pr["agua"], z, color=EF.AZUL, lw=1.0, ls="-.", label="água líquida (atrás − frente)")
